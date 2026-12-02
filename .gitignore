@@ -114,3 +114,8 @@ dist
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
+# Anchor / Solana build output (program keypairs live in target/deploy; back them up, never commit)
+target/
+.anchor/
+test-ledger/
+.surfpool/
