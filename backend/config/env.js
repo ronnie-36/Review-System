@@ -47,7 +47,6 @@ const schema = z.object({
   OTP_ALLOWED_PREFIXES: z.string().optional(),
 
   IPFS_URL: z.url(),
-  SOLANA_PROGRAM_ID: z.string().min(32),
   ANCHOR_PROVIDER_URL: z.url(),
   ANCHOR_WALLET: z.string().min(1),
 });
@@ -88,7 +87,6 @@ const testDefaults = {
   TWILIO_AUTH_TOKEN: "test",
   TWILIO_VERIFY_SERVICE: "VAtest",
   IPFS_URL: "https://gateway.example/ipfs/",
-  SOLANA_PROGRAM_ID: "Cfzj3oJn8E5vdmEThrb1s8c7M5FE6m9fRnNky8i98TZb",
   ANCHOR_PROVIDER_URL: "http://localhost:8899",
   ANCHOR_WALLET: "/nonexistent-test-wallet.json",
 };

@@ -4,6 +4,7 @@ import { nanoid } from "nanoid";
 import config from "../config/env.js";
 import { query } from "../config/db.js";
 import { orgChainId } from "./chainId.js";
+import { orgPda } from "./chainService.js";
 
 // Columns returned to the browser.
 const PUBLIC_COLUMNS = "orgID, placeID, name, loc_lat, loc_long, phone, address, email, website";
@@ -16,14 +17,14 @@ export const findByPlaceId = async (placeId) =>
 export const findById = async (orgId) =>
   first(await query(`SELECT ${PUBLIC_COLUMNS}, chainID FROM Organization WHERE orgID = ?`, [orgId]));
 
-/** Batch lookup used when listing a user's reviews: chainID -> public org row. */
-export async function findByChainIds(chainIds) {
-  if (chainIds.length === 0) return new Map();
+/** Batch lookup used when listing a user's reviews: on-chain org address -> public org row. */
+export async function findByChainAddresses(addresses) {
+  if (addresses.length === 0) return new Map();
   const rows = await query(
-    `SELECT ${PUBLIC_COLUMNS}, chainID FROM Organization WHERE chainID IN (?)`,
-    [chainIds]
+    `SELECT ${PUBLIC_COLUMNS}, chainAddress FROM Organization WHERE chainAddress IN (?)`,
+    [addresses]
   );
-  return new Map(rows.map(({ chainID, ...org }) => [chainID, org]));
+  return new Map(rows.map(({ chainAddress, ...org }) => [chainAddress, org]));
 }
 
 // Places API (New): https://developers.google.com/maps/documentation/places/web-service/place-details
@@ -66,10 +67,11 @@ export async function getOrCreateByPlaceId(placeId) {
     website: place.websiteUri ?? null,
   };
   try {
+    const chainID = orgChainId(orgID);
     await query(
-      `INSERT INTO Organization (orgID, chainID, placeID, name, loc_lat, loc_long, phone, address, email, website)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [orgID, orgChainId(orgID), placeId, org.name, org.loc_lat, org.loc_long, org.phone, org.address, org.email, org.website]
+      `INSERT INTO Organization (orgID, chainID, chainAddress, placeID, name, loc_lat, loc_long, phone, address, email, website)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [orgID, chainID, orgPda(chainID).toBase58(), placeId, org.name, org.loc_lat, org.loc_long, org.phone, org.address, org.email, org.website]
     );
   } catch (err) {
     // Two people opened the same new place at once: the other insert won, use its row.

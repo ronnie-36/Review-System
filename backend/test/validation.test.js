@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cid, newReview, otp, phone, placeId } from "../lib/validation.js";
+import {
+  cid,
+  newReview,
+  otp,
+  phone,
+  placeId,
+  REVIEW_DOC_SCHEMA,
+  REVIEW_TEXT_MAX,
+  reviewDocument,
+} from "../lib/validation.js";
 import { chainId, orgChainId, userChainId } from "../services/chainId.js";
 
 const CID_V0 = "QmUNLLsPACCz1vLxQVkXqqLX5R1X345qqfHbsf67hvA3Nn";
@@ -33,10 +42,11 @@ test("cid accepts v0 and v1, rejects paths and URLs", () => {
   }
 });
 
-test("newReview enforces rating range, media limits and no extra fields", () => {
-  const base = { org: ORG_ID, rating: 4, text: CID_V0 };
+test("newReview enforces rating, text length, media limits and no extra fields", () => {
+  const base = { org: ORG_ID, rating: 4, text: "  Quick service, helpful staff.  " };
   const ok = newReview.safeParse(base);
   assert.ok(ok.success);
+  assert.equal(ok.data.text, "Quick service, helpful staff."); // trimmed
   assert.deepEqual(ok.data.images, []);
 
   assert.equal(newReview.safeParse({ ...base, rating: 0 }).success, false);
@@ -44,10 +54,23 @@ test("newReview enforces rating range, media limits and no extra fields", () => 
   assert.equal(newReview.safeParse({ ...base, rating: 4.5 }).success, false);
   assert.equal(newReview.safeParse({ ...base, org: "not-an-id" }).success, false);
   assert.equal(newReview.safeParse({ ...base, admin: true }).success, false);
+  assert.equal(newReview.safeParse({ ...base, text: "   " }).success, false);
+  assert.equal(newReview.safeParse({ ...base, text: "x".repeat(REVIEW_TEXT_MAX + 1) }).success, false);
 
-  const media = { mediaref: CID_V0, caption: CID_V1 };
+  const media = { cid: CID_V0, caption: "Front desk" };
   assert.ok(newReview.safeParse({ ...base, images: Array(5).fill(media) }).success);
   assert.equal(newReview.safeParse({ ...base, images: Array(6).fill(media) }).success, false);
+  assert.equal(newReview.safeParse({ ...base, images: [{ cid: "../x", caption: "" }] }).success, false);
+  assert.equal(newReview.safeParse({ ...base, images: [{ cid: CID_V0, caption: "x".repeat(201) }] }).success, false);
+});
+
+test("review documents read back from IPFS are validated", () => {
+  const doc = { schema: REVIEW_DOC_SCHEMA, text: "ok", images: [{ cid: CID_V1, caption: "" }] };
+  const parsed = reviewDocument.safeParse(doc);
+  assert.ok(parsed.success);
+  assert.deepEqual(parsed.data.videos, []);
+  assert.equal(reviewDocument.safeParse({ ...doc, schema: "other/1" }).success, false);
+  assert.equal(reviewDocument.safeParse({ ...doc, images: [{ cid: "javascript:alert(1)" }] }).success, false);
 });
 
 test("chain ids are deterministic, 32 chars, base64url, and separated by kind", () => {

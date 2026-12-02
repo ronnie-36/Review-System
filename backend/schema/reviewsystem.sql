@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS `Organization` (
   `orgID`     varchar(32)   NOT NULL,
   -- Pseudonymous ID used for the org's on-chain account (services/chainId.js).
   `chainID`   char(32)      NOT NULL,
+  -- The org's on-chain account address (PDA of chainID under the current program, base58).
+  -- Reviews reference this address, so it maps a review back to its org.
+  `chainAddress` varchar(44) NOT NULL,
   `placeID`   varchar(512)  NOT NULL,   -- Google Places ID
   `name`      varchar(255)  DEFAULT NULL,
   `loc_lat`   double        DEFAULT NULL,
@@ -33,5 +36,6 @@ CREATE TABLE IF NOT EXISTS `Organization` (
   `createdAt` timestamp     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`orgID`),
   UNIQUE KEY `org_chain_unique` (`chainID`),
+  UNIQUE KEY `org_chain_address_unique` (`chainAddress`),
   UNIQUE KEY `org_place_unique` (`placeID`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
