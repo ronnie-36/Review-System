@@ -1,38 +1,27 @@
 import express from "express";
-import { ensureLoggedIn, optionalJwtAuth } from "../middleware/auth.js";
-import reviewService from "../services/reviewService.js";
-let router = express.Router();
+import { requireUser } from "../middleware/auth.js";
+import { validate } from "../middleware/errors.js";
+import { reviewWriteLimiter } from "../middleware/rateLimits.js";
+import { entityId, newReview } from "../lib/validation.js";
+import { z } from "zod";
+import * as reviewService from "../services/reviewService.js";
 
-// @desc    Returns signed URL for Multimedia and filename
-// @route   POST /review/multimedia
-router.post('/multimedia', ensureLoggedIn(), async function (req, res, next) {
-    const { filetype } = req.body;
-    let output = await reviewService.getSignedURL(filetype);
-    res.json(output);
+const router = express.Router();
+
+// @route POST /review/add
+router.post("/add", requireUser(), reviewWriteLimiter, validate(newReview), async (req, res) => {
+  const reviewID = await reviewService.addReview(req.body, req.user.id);
+  res.status(201).set("X-Review-ID", reviewID).json("added"); // the frontend matches "added"
 });
 
-// @desc    Add Review
-// @route   POST /review/add
-router.post('/add', ensureLoggedIn(), async function (req, res, next) {
-    const review = req.body;
-    await reviewService.addReview(review, req.user.id);
-    res.json("added");
+// @route GET /review/byuser -> the signed-in user's reviews
+router.get("/byuser", requireUser(), async (req, res) => {
+  res.json(await reviewService.getUserReviews(req.user.id));
 });
 
-// @desc    Get reviews by user
-// @route   GET /review/byuser
-router.get('/byuser', ensureLoggedIn(), async function (req, res, next) {
-    const userID = req.user.id;
-    let reviews = await reviewService.getReviews(userID, "user");
-    res.json(reviews);
-});
-
-// @desc    Get reviews by org
-// @route   GET /review/byorg/:id
-router.get('/byorg/:id', optionalJwtAuth, async function (req, res, next) {
-    const orgID = req.params.id;
-    let reviews = await reviewService.getReviews(orgID, "org");
-    res.json(reviews);
+// @route GET /review/byorg/:id
+router.get("/byorg/:id", validate(z.object({ id: entityId }), "params"), async (req, res) => {
+  res.json(await reviewService.getOrgReviews(req.validated.params.id));
 });
 
 export default router;

@@ -1,217 +1,102 @@
 import express from "express";
-import passport from "passport";
-import jwt from "jsonwebtoken";
-import registerService from "../services/registerService.js";
-import verifyPhoneService from "../services/verifyPhoneService.js";
-import { optionalJwtAuth, requireJwtAuth } from "../middleware/auth.js";
-import { nanoid } from 'nanoid';
+import createError from "http-errors";
+import { nanoid } from "nanoid";
+import config from "../config/env.js";
+import passport from "../middleware/passport.js";
+import { clearSessionCookie, requireUser, setSessionCookie } from "../middleware/auth.js";
+import { validate } from "../middleware/errors.js";
+import { otpSendIpLimiter, otpSendPhoneLimiter, otpVerifyLimiter } from "../middleware/rateLimits.js";
+import { sendOtpBody, verifyOtpBody } from "../lib/validation.js";
+import * as userService from "../services/userService.js";
+import * as verifyPhoneService from "../services/verifyPhoneService.js";
 
-let router = express.Router();
+const router = express.Router();
 
-// @desc    Auth with Google
-// @route   GET /auth/google
-router.get(
-  "/google",
-  passport.authenticate("google", { scope: ["profile", "email"] })
-);
+// The frontend matches on these exact messages.
+const ALREADY_HAS_PHONE = "User already has a phone registered.";
+const PHONE_EXISTS = "Phone number exists.";
 
-// @desc    Google auth callback
-// @route   GET /auth/google/callback
+// @route GET /auth/google -> Google consent screen
+router.get("/google", passport.authenticate("google", { session: false }));
+
+// @route GET /auth/google/callback
 router.get(
   "/google/callback",
   passport.authenticate("google", {
-    failureRedirect: "/failure",
-    failureFlash: true,
     session: false,
+    failureRedirect: `${config.FRONTEND_LINK}/login?error=google`,
   }),
   (req, res) => {
-    let token = jwt.sign(
-      {
-        id: req.user.id,
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: "1h" }
-    );
-    res.cookie("jwt", token, {
-      domain: process.env.DOMAIN,
-      // secure: true,
-      // sameSite: 'none',
+    setSessionCookie(res, req.user.id);
+    res.redirect(`${config.FRONTEND_LINK}/${req.user.phone ? "" : "addphone"}`);
+  }
+);
+
+// @route POST /auth/phone {phone} -> sends an OTP
+router.post(
+  "/phone",
+  otpSendIpLimiter,
+  validate(sendOtpBody),
+  otpSendPhoneLimiter,
+  async (req, res) => {
+    if (req.user?.phone) {
+      return res.status(409).json({ status: "error", message: ALREADY_HAS_PHONE });
+    }
+    const sent = await verifyPhoneService.sendOTP(req.body.phone);
+    if (!sent) throw createError(502, "OTP send failed.");
+    res.json({ status: "success", message: "OTP sent successfully" });
+  }
+);
+
+// @route POST /auth/phone/verifyOTP {phone, otp}
+// Logs in (or signs up) by phone, or attaches the phone to a signed-in Google account.
+router.post("/phone/verifyOTP", otpVerifyLimiter, validate(verifyOtpBody), async (req, res) => {
+  const { phone, otp } = req.body;
+  if (req.user?.phone) {
+    return res.status(409).json({ status: "error", message: ALREADY_HAS_PHONE });
+  }
+  if (!(await verifyPhoneService.verifyOTP(phone, otp))) {
+    return res.status(401).json({ status: "error", message: "Wrong OTP", error: "The OTP submitted is wrong" });
+  }
+
+  const owner = await userService.findByPhone(phone);
+  let userId;
+
+  if (!req.user) {
+    // Phone login, or sign-up for a new number.
+    userId = owner ? owner.id : (await userService.create({ id: nanoid(), phone })).id;
+  } else if (!owner) {
+    // Google account adding a fresh phone number.
+    await userService.setPhone(req.user.id, phone);
+    userId = req.user.id;
+  } else if (owner.email) {
+    // The number belongs to a different full account. Drop this incomplete Google stub.
+    await userService.remove(req.user.id);
+    clearSessionCookie(res);
+    return res.status(401).json({
+      status: "error",
+      message: PHONE_EXISTS,
+      error: "User with this phone already exists!",
     });
-    if (req.user.phone == "") {
-      res.redirect(`${process.env.FRONTEND_LINK}/addphone`);
-    }
-    else {
-      res.redirect(`${process.env.FRONTEND_LINK}/`);
-    }
+  } else {
+    // The number belongs to a phone-only account: merge the Google profile into it.
+    await userService.mergeGoogleStubInto(req.user, owner);
+    userId = owner.id;
   }
-);
 
-// @desc    Send OTP
-// @route   /auth/phone
-router.post("/phone", optionalJwtAuth, async function (req, res, next) {
-  try {
-    const { phone } = req.body;
-    var format = /[ `!@#$%^&*()_\-=\[\]{};':"\\|,.<>\/?~]/;
-    if (format.test(phone) || phone == "") {
-      res.clearCookie("jwt");
-      return res.redirect(`${process.env.FRONTEND_LINK}/`);
-    }
-    if (req.user && req.user.phone != "") {
-      res.status(200);
-      res.json({
-        status: "error",
-        message: "User already has a phone registered.",
-      });
-      return res.end();
-    }
-    else {
-      let verificationRequest = await verifyPhoneService.sendOTP(phone);
-      if (verificationRequest.status == "pending") {
-        res.status(200);
-        res.json({
-          status: "success",
-          message: "OTP sent successfully",
-        });
-        return res.end();
-      }
-      else {
-        res.status(200);
-        res.json({
-          status: "error",
-          message: "OTP send failed.",
-        });
-        return res.end();
-      }
-    }
-  } catch (e) {
-    next(e);
-  }
+  setSessionCookie(res, userId);
+  res.json({ status: "success", message: "User Authenticated successfully" });
 });
 
-// @desc    Verify OTP And Add Phone
-// @route   /auth/phone/verifyOTP
-router.post("/phone/verifyOTP", optionalJwtAuth, async function (req, res, next) {
-  try {
-    const { phone, otp } = req.body;
-    var format = /\d{6}/;
-    if (!format.test(otp) || otp == "") {
-      res.clearCookie("jwt");
-      res.status(401);
-      res.json({
-        status: "error",
-        message: "Wrong OTP",
-        error: "The OTP submitted is wrong",
-      });
-      return res.end();
-    }
-    let verificationResult = await verifyPhoneService.verifyOTP(phone, otp);
-    if (verificationResult.status === "approved") {
-      if (!req.user) {
-        let user = await registerService.checkExistPhone(phone);
-        if (!user) {
-          user = await registerService.createNewUser({
-            id: nanoid(),
-            phone: phone,
-            email: "",
-          }, true);
-        }
-        let token = jwt.sign(
-          {
-            id: user.id,
-          },
-          process.env.JWT_SECRET,
-          { expiresIn: "1h" }
-        );
-        res.cookie("jwt", token, {
-          domain: process.env.DOMAIN,
-          // secure: true,
-          // sameSite: 'none',
-        });
-      }
-      else {
-        let existUser = await registerService.checkExistPhone(phone);
-        if (existUser) {
-          // TODO: can think of other implementation
-          if (existUser.email) {
-            registerService.deleteUser(req.user.id);
-            res.clearCookie("jwt");
-            res.status(401);
-            res.json({
-              status: "error",
-              message: "Phone number exists.",
-              error: "User with this phone already exists!",
-            });
-            return res.end();
-          }
-          else {
-            registerService.update(
-              {
-                email: req.user.email,
-                firstName: req.user.firstName,
-                lastName: req.user.lastName,
-              },
-              existUser.id
-            );
-            registerService.deleteUser(req.user.id);
-            res.clearCookie("jwt");
-            let token = jwt.sign(
-              {
-                id: existUser.id,
-              },
-              process.env.JWT_SECRET,
-              { expiresIn: "1h" }
-            );
-            res.cookie("jwt", token, {
-              domain: process.env.DOMAIN,
-              // secure: true,
-              // sameSite: 'none',
-            });
-          }
-        }
-        else {
-          await registerService.update({ phone: phone }, req.user.id, true);
-        }
-      }
-      res.status(200);
-      res.json({
-        status: "success",
-        message: "User Authenticated successfully",
-      });
-      return res.end();
-    }
-    else {
-      res.status(401);
-      res.json({
-        status: "error",
-        message: "Wrong OTP",
-        error: "The OTP submitted is wrong",
-      });
-      return res.end();
-    }
-  } catch (e) {
-    console.log(e);
-    next(e);
-  }
-}
-);
-
-// @desc    Logout user
-// @route   /auth/logout
-router.get("/logout", (req, res, next) => {
-  res.clearCookie("jwt", {
-    domain: process.env.DOMAIN,
-  });
-  res.status(200);
+// @route POST /auth/logout
+router.post("/logout", (req, res) => {
+  clearSessionCookie(res);
   res.json({ status: "success", message: "Logged Out successfully" });
-  return res.end();
 });
 
-// @desc    Check if user logged in or not
-// @route   /auth/check
-router.get("/check", requireJwtAuth, (req, res, next) => {
-  res.status(200);
-  res.json(req.user);
-  return res.end();
+// @route GET /auth/check -> the signed-in user's profile, or 401
+router.get("/check", requireUser({ allowWithoutPhone: true }), (req, res) => {
+  res.json(userService.toPublicProfile(req.user));
 });
 
 export default router;

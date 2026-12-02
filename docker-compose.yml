@@ -1,0 +1,25 @@
+# Local development database. Usage: `docker compose up -d db`
+# The schema in backend/schema/reviewsystem.sql is applied automatically on first start
+# (delete the volume with `docker compose down -v` to re-run it).
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-localroot}
+      MYSQL_DATABASE: reviewsystem
+      MYSQL_USER: ${DB_USERNAME:-starstone}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-starstone}
+    ports:
+      # 3307 on the host, so it doesn't clash with a locally installed MySQL on 3306.
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./backend/schema/reviewsystem.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  db-data:

@@ -1,7 +1,12 @@
 import twilio from "twilio";
-import 'dotenv/config';
+import config from "./env.js";
 
-const accountSid = process.env.TWILIO_ACCOUNT_SID;
-const authToken = process.env.TWILIO_AUTH_TOKEN;
-const client = twilio(accountSid, authToken);
-export default client;
+let client;
+
+// Created on first use so a missing/placeholder Twilio config doesn't crash startup.
+export function getTwilio() {
+  if (!client) {
+    client = twilio(config.TWILIO_ACCOUNT_SID, config.TWILIO_AUTH_TOKEN);
+  }
+  return client;
+}

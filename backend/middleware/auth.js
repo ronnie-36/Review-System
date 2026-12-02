@@ -1,67 +1,57 @@
-import passport from "passport";
+import jwt from "jsonwebtoken";
+import createError from "http-errors";
+import config from "../config/env.js";
+import * as userService from "../services/userService.js";
 
-function ensureLoggedIn(options) {
-  if (typeof options == "string") {
-    options = { redirectTo: options };
-  }
-  options = options || {};
+const COOKIE_NAME = "jwt";
+const maxAgeMs = config.JWT_EXPIRES_IN_DAYS * 24 * 60 * 60 * 1000;
 
-  var url = options.redirectTo || `${process.env.FRONTEND_LINK}/login`;
-  var setReturnTo =
-    options.setReturnTo === undefined ? false : options.setReturnTo;
-  var phoneCheck = options.phoneCheck === undefined ? true : options.phoneCheck;
-
-  return function (req, res, next) {
-    return passport.authenticate(
-      "jwt",
-      {
-        session: false,
-      },
-      (err, user, info) => {
-        if (err) {
-          console.log(err);
-          return next(err);
-        }
-        if (!user || (phoneCheck && user.phone === "")) {
-          return res.redirect(url);
-        }
-        // Forward user information to the next middleware
-        req.user = user;
-        next();
-      }
-    )(req, res, next);
-  };
-}
-function ensureLoggedOut(options) {
-  if (typeof options == "string") {
-    options = { redirectTo: options };
-  }
-  options = options || {};
-
-  var url = options.redirectTo || `${process.env.FRONTEND_LINK}/`;
-
-  return function (req, res, next) {
-    return passport.authenticate(
-      "jwt",
-      {
-        session: false,
-      },
-      (err, user, info) => {
-        if (err) {
-          console.log(err);
-          return next(err);
-        }
-        if (user && user.phone !== "") {
-          return res.redirect(url);
-        }
-        next();
-      }
-    )(req, res, next);
-  };
-}
-let requireJwtAuth = passport.authenticate("jwt", { session: false });
-let optionalJwtAuth = passport.authenticate(["jwt", "anonymous"], {
-  session: false,
+const cookieOptions = () => ({
+  httpOnly: true, // not readable from JavaScript, so an XSS bug can't steal the session
+  secure: config.isProduction,
+  sameSite: "lax", // not sent on cross-site POSTs (CSRF); the app and API are same-site
+  domain: config.COOKIE_DOMAIN || undefined,
+  path: "/",
 });
 
-export { ensureLoggedIn, ensureLoggedOut, requireJwtAuth, optionalJwtAuth };
+export function setSessionCookie(res, userId) {
+  const token = jwt.sign({ id: userId }, config.JWT_SECRET, {
+    algorithm: "HS256",
+    expiresIn: `${config.JWT_EXPIRES_IN_DAYS}d`,
+  });
+  res.cookie(COOKIE_NAME, token, { ...cookieOptions(), maxAge: maxAgeMs });
+}
+
+export function clearSessionCookie(res) {
+  res.clearCookie(COOKIE_NAME, cookieOptions());
+}
+
+/** Sets req.user from the session cookie when it's valid; anonymous requests pass through. */
+export async function loadUser(req, res, next) {
+  const token = req.cookies?.[COOKIE_NAME];
+  if (!token) return next();
+  let payload;
+  try {
+    payload = jwt.verify(token, config.JWT_SECRET, { algorithms: ["HS256"] });
+  } catch {
+    clearSessionCookie(res); // expired or tampered: drop it
+    return next();
+  }
+  try {
+    req.user = (await userService.findById(payload.id)) ?? undefined;
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+/** Requires a signed-in user. Unless `allowWithoutPhone`, the account must have a verified phone. */
+export const requireUser =
+  ({ allowWithoutPhone = false } = {}) =>
+  (req, res, next) => {
+    if (!req.user) return next(createError(401, "Please log in to continue."));
+    if (!allowWithoutPhone && !req.user.phone) {
+      return next(createError(403, "Add and verify your phone number to continue."));
+    }
+    next();
+  };
