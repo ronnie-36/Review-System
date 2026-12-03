@@ -70,7 +70,7 @@ export const MEDIA_RULES = {
   videos: {
     types: ["video/mp4", "video/webm", "video/quicktime"],
     signTypes: ["video/*"],
-    maxBytes: 50 * 1024 * 1024,
+    maxBytes: 30 * 1024 * 1024, // the frontend also limits videos to 60 seconds
   },
   audios: {
     types: [
@@ -78,7 +78,7 @@ export const MEDIA_RULES = {
       "audio/webm", "audio/ogg", "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave",
     ],
     signTypes: ["audio/*"],
-    maxBytes: 20 * 1024 * 1024,
+    maxBytes: 10 * 1024 * 1024,
   },
 };
 export const MEDIA_PER_KIND = 5;

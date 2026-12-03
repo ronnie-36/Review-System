@@ -71,11 +71,27 @@ async function checkMedia(input) {
   return items.map((m) => m.cid);
 }
 
-/** `input` is validated by lib/validation.js#newReview. Returns the review's on-chain address. */
-export async function addReview(input, userId) {
+/**
+ * `input` is validated by lib/validation.js#newReview. Returns the review's on-chain address.
+ * `timing` (optional) receives each phase's duration in ms, for the Server-Timing header.
+ *
+ * Phases: check attachments, then store the document (Pinata + Filebase) in parallel with
+ * preparing the on-chain accounts, then write the review on-chain.
+ */
+export async function addReview(input, userId, timing = {}) {
+  const timed = async (name, promise) => {
+    const start = performance.now();
+    try {
+      return await promise;
+    } finally {
+      timing[name] = Math.round(performance.now() - start);
+    }
+  };
+
   const org = await orgService.findById(input.org);
   if (!org) throw createError(404, "Organization not found");
-  const mediaCids = await checkMedia(input);
+  const userChain = userChainId(userId);
+  const mediaCids = await timed("media", checkMedia(input));
 
   const document = {
     schema: REVIEW_DOC_SCHEMA,
@@ -84,8 +100,11 @@ export async function addReview(input, userId) {
     videos: input.videos,
     audios: input.audios,
   };
-  const contentCid = await ipfs.pinJson(document, `review-${org.orgID}`);
-  const address = await chain.createReview(org.chainID, userChainId(userId), input.rating, contentCid);
+  const [contentCid] = await Promise.all([
+    timed("ipfs", ipfs.pinJson(document, `review-${org.orgID}`)),
+    timed("accounts", chain.prepareAccounts(org.chainID, userChain)),
+  ]);
+  const address = await timed("chain", chain.createReview(org.chainID, userChain, input.rating, contentCid));
 
   kv.del(orgCacheKey(org.orgID), userCacheKey(userId)).catch(() => {});
   // Asks Filebase to pin the media CIDs (a few small API calls; no file bytes through this

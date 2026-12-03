@@ -109,12 +109,13 @@ test("onceForKey refuses a concurrent duplicate and releases the key after a fai
 
 test("upload requests enforce types, sizes and per-kind counts", () => {
   const ok = (files) => uploadRequest.safeParse({ files }).success;
-  assert.ok(ok([{ mimeType: "image/jpeg", size: 2_000_000 }, { mimeType: "video/mp4", size: 40_000_000 }]));
+  assert.ok(ok([{ mimeType: "image/jpeg", size: 2_000_000 }, { mimeType: "video/mp4", size: 25 * 1024 * 1024 }]));
+  assert.equal(ok([{ mimeType: "video/mp4", size: 31 * 1024 * 1024 }]), false); // 30 MB cap
+  assert.equal(ok([{ mimeType: "audio/mpeg", size: 11 * 1024 * 1024 }]), false); // 10 MB cap
   assert.equal(ok([]), false);
   assert.equal(ok([{ mimeType: "application/pdf", size: 1000 }]), false);
   assert.equal(ok([{ mimeType: "image/svg+xml", size: 1000 }]), false); // SVG can carry scripts
   assert.equal(ok([{ mimeType: "image/png", size: 11 * 1024 * 1024 }]), false);
-  assert.equal(ok([{ mimeType: "video/webm", size: 51 * 1024 * 1024 }]), false);
   assert.equal(ok(Array(6).fill({ mimeType: "image/png", size: 1000 })), false);
   assert.ok(ok([...Array(5).fill({ mimeType: "image/png", size: 1000 }), ...Array(5).fill({ mimeType: "audio/mpeg", size: 1000 })]));
 });
