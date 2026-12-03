@@ -1,17 +1,33 @@
 import express from "express";
+import { z } from "zod";
 import { requireUser } from "../middleware/auth.js";
 import { validate } from "../middleware/errors.js";
-import { reviewWriteLimiter } from "../middleware/rateLimits.js";
-import { entityId, newReview } from "../lib/validation.js";
-import { z } from "zod";
+import { reviewWriteLimiter, uploadLimiter } from "../middleware/rateLimits.js";
+import { onceForKey } from "../lib/idempotency.js";
+import { entityId, MEDIA_RULES, mediaKindOf, newReview, uploadRequest } from "../lib/validation.js";
+import * as ipfs from "../services/ipfsService.js";
 import * as reviewService from "../services/reviewService.js";
 
 const router = express.Router();
 
-// @route POST /review/add
+// @route POST /review/uploads {files: [{mimeType, size}]}
+// Returns one short-lived upload link per file. The browser POSTs each file (multipart, field
+// "file") straight to its link and gets back the file's CID, then lists the CIDs in /review/add.
+router.post("/uploads", requireUser(), uploadLimiter, validate(uploadRequest), async (req, res) => {
+  const uploads = await Promise.all(
+    req.body.files.map(async ({ mimeType }) => ({
+      url: await ipfs.createUploadUrl({ mimeType, maxBytes: MEDIA_RULES[mediaKindOf(mimeType)].maxBytes }),
+    }))
+  );
+  res.json({ status: "success", uploads });
+});
+
+// @route POST /review/add  (header: Idempotency-Key)
 router.post("/add", requireUser(), reviewWriteLimiter, validate(newReview), async (req, res) => {
-  const reviewID = await reviewService.addReview(req.body, req.user.id);
-  res.status(201).set("X-Review-ID", reviewID).json("added"); // the frontend matches "added"
+  await onceForKey(req, res, "review", async () => ({
+    status: "success",
+    reviewID: await reviewService.addReview(req.body, req.user.id),
+  }));
 });
 
 // @route GET /review/byuser -> the signed-in user's reviews

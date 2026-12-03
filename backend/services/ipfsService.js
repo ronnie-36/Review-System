@@ -1,32 +1,287 @@
-// IPFS access: reading through the public gateway, writing (pinning) through a pinning service.
+// IPFS storage.
+//
+//  - Review documents: the server computes the CID itself (CIDv1, raw, sha256), then stores the
+//    bytes with Pinata AND Filebase (as a one-block CAR, so Filebase pins the very same CID).
+//    One success is enough to continue; failures go on a retry queue.
+//  - Media: the browser uploads straight to Pinata with a short-lived signed link. Afterwards the
+//    server copies the file to Filebase by rebuilding its exact IPFS structure (Pinata's settings:
+//    CIDv1, raw leaves, 256 KiB chunks, balanced layout) and checking the root CID matches.
+//  - Reads: documents are fetched from a list of gateways and checked against their CID, so a
+//    wrong or tampered response from any gateway is rejected.
+import aws4 from "aws4";
 import axios from "axios";
 import createError from "http-errors";
+import { CarWriter } from "@ipld/car/writer";
+import { CID } from "multiformats/cid";
+import * as raw from "multiformats/codecs/raw";
+import { sha256 } from "multiformats/hashes/sha2";
+import { importer } from "ipfs-unixfs-importer";
+import { fixedSize } from "ipfs-unixfs-importer/chunker";
+import { balanced } from "ipfs-unixfs-importer/layout";
 import config from "../config/env.js";
+import { kv } from "../config/redis.js";
 import { cid as cidSchema } from "../lib/validation.js";
 
-export const gatewayUrl = (cid) => config.IPFS_URL + cid;
+const PINATA_API = "https://api.pinata.cloud/v3";
+const PINATA_UPLOADS = "https://uploads.pinata.cloud/v3";
+const MAX_DOCUMENT_BYTES = 64 * 1024;
+const REPLICATION_QUEUE = "ipfs:replicate";
 
-/** Fetches and parses a small JSON document. Returns null if it's missing, slow or not JSON. */
-export async function fetchJson(cid) {
-  // CIDs come from chain data we wrote; re-check so we never build arbitrary URLs.
-  if (!cidSchema.safeParse(cid).success) return null;
+const pinataAuth = () => ({ Authorization: `Bearer ${config.PINATA_JWT}` });
+
+// --- CIDs -----------------------------------------------------------------------------------
+
+/** CIDv1 (raw codec, sha256) of the given bytes: what Pinata assigns to a small single-block file. */
+export async function rawCid(bytes) {
+  return CID.create(1, raw.code, await sha256.digest(bytes));
+}
+
+/** True only if `bytes` hash to `cidString` (which must be a raw sha256 CID). */
+export async function matchesCid(cidString, bytes) {
+  let cid;
   try {
-    const { data } = await axios.get(gatewayUrl(cid), {
-      timeout: 8_000,
-      maxContentLength: 64 * 1024,
-      responseType: "json",
-    });
-    return typeof data === "object" && data !== null ? data : null;
+    cid = CID.parse(cidString);
   } catch {
-    return null;
+    return false;
   }
+  if (cid.code !== raw.code || cid.multihash.code !== sha256.code) return false;
+  return (await rawCid(bytes)).equals(cid);
+}
+
+export const gatewayUrls = (cid) => config.ipfsGateways.map((g) => g + cid);
+
+// --- Reads ----------------------------------------------------------------------------------
+
+/**
+ * Fetches a review document and returns the parsed JSON, or null if no gateway returned bytes
+ * that match the CID. Gateways are tried in order.
+ */
+export async function fetchVerifiedJson(cidString) {
+  if (!cidSchema.safeParse(cidString).success) return null;
+  for (const url of gatewayUrls(cidString)) {
+    try {
+      const { data } = await axios.get(url, {
+        timeout: 6_000,
+        maxContentLength: MAX_DOCUMENT_BYTES,
+        responseType: "arraybuffer",
+      });
+      const bytes = new Uint8Array(data);
+      if (!(await matchesCid(cidString, bytes))) {
+        console.warn(`IPFS: content from ${new URL(url).host} doesn't match ${cidString}; trying next gateway`);
+        continue;
+      }
+      return JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      // unreachable, slow, too big or not JSON: try the next gateway
+    }
+  }
+  return null;
+}
+
+// --- Filebase (S3-compatible API) ------------------------------------------------------------
+
+async function filebaseRequest(method, key, { body, headers = {} } = {}) {
+  const path = `/${config.FILEBASE_BUCKET}/${encodeURIComponent(key)}`;
+  const signed = aws4.sign(
+    {
+      host: "s3.filebase.com",
+      path,
+      method,
+      service: "s3",
+      region: "us-east-1",
+      headers: { "x-amz-content-sha256": "UNSIGNED-PAYLOAD", ...headers },
+      body,
+    },
+    { accessKeyId: config.FILEBASE_KEY, secretAccessKey: config.FILEBASE_SECRET }
+  );
+  delete signed.headers.Host; // fetch derives it from the URL
+  const res = await fetch(`https://s3.filebase.com${path}`, {
+    method,
+    headers: signed.headers,
+    body,
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) throw new Error(`Filebase ${method} ${key}: HTTP ${res.status}`);
+  return res;
+}
+
+async function carBytes(rootCid, blocks) {
+  const { writer, out } = CarWriter.create([rootCid]);
+  const chunks = [];
+  const collect = (async () => {
+    for await (const chunk of out) chunks.push(chunk);
+  })();
+  for (const block of blocks) await writer.put(block);
+  await writer.close();
+  await collect;
+  return Buffer.concat(chunks);
+}
+
+/** Imports a CAR into Filebase and checks Filebase pinned exactly `rootCid`. */
+async function filebaseImportCar(rootCid, blocks) {
+  const key = `${rootCid}.car`;
+  await filebaseRequest("PUT", key, {
+    body: await carBytes(rootCid, blocks),
+    headers: { "x-amz-meta-import": "car", "Content-Type": "application/vnd.ipld.car" },
+  });
+  const head = await filebaseRequest("HEAD", key);
+  const pinned = head.headers.get("x-amz-meta-cid");
+  if (pinned !== rootCid.toString()) throw new Error(`Filebase pinned ${pinned}, expected ${rootCid}`);
+}
+
+// --- Pinata ---------------------------------------------------------------------------------
+
+async function pinataUpload(bytes, name, mimeType) {
+  const form = new FormData();
+  form.append("file", new Blob([bytes], { type: mimeType }), name);
+  form.append("network", "public");
+  form.append("name", name);
+  const res = await fetch(`${PINATA_UPLOADS}/files`, {
+    method: "POST",
+    headers: pinataAuth(),
+    body: form,
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`Pinata upload: HTTP ${res.status}`);
+  return (await res.json()).data.cid;
+}
+
+/** Looks up a file in OUR Pinata account by CID: { mimeType, size } or null if it isn't ours. */
+export async function findPinataFile(cid) {
+  const res = await fetch(`${PINATA_API}/files/public?cid=${encodeURIComponent(cid)}&limit=1`, {
+    headers: pinataAuth(),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw createError(502, "Couldn't check uploaded files. Try again in a moment.");
+  const file = (await res.json()).data?.files?.[0];
+  return file ? { mimeType: file.mime_type, size: file.size } : null;
+}
+
+/** A one-time link the browser can upload a single file to (POST multipart, field "file"). */
+export async function createUploadUrl({ mimeType, maxBytes, expiresSeconds = 600 }) {
+  const res = await fetch(`${PINATA_UPLOADS}/files/sign`, {
+    method: "POST",
+    headers: { ...pinataAuth(), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      network: "public",
+      date: Math.floor(Date.now() / 1000),
+      expires: expiresSeconds,
+      max_file_size: maxBytes,
+      allow_mime_types: [mimeType],
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw createError(502, "Couldn't prepare the upload. Try again in a moment.");
+  return (await res.json()).data;
+}
+
+// --- Writes ---------------------------------------------------------------------------------
+
+/**
+ * Stores a JSON document with Pinata and Filebase and returns its CID. Succeeds if at least one
+ * provider stored it (the other is retried later); fails with 503 if neither did.
+ */
+export async function pinJson(document, name) {
+  const bytes = new TextEncoder().encode(JSON.stringify(document));
+  if (bytes.length > MAX_DOCUMENT_BYTES) throw createError(413, "Review is too large.");
+  const cid = await rawCid(bytes);
+
+  const [pinata, filebase] = await Promise.allSettled([
+    pinataUpload(bytes, `${name}.json`, "application/json").then((got) => {
+      if (got !== cid.toString()) throw new Error(`Pinata returned ${got}, expected ${cid}`);
+    }),
+    filebaseImportCar(cid, [{ cid, bytes }]),
+  ]);
+  if (pinata.status === "rejected" && filebase.status === "rejected") {
+    console.error("IPFS: both providers failed:", pinata.reason?.message, "|", filebase.reason?.message);
+    throw createError(503, "Couldn't save the review right now. Please try again in a minute.");
+  }
+  for (const [provider, result] of [["pinata", pinata], ["filebase", filebase]]) {
+    if (result.status === "rejected") {
+      console.error(`IPFS: ${provider} failed for ${cid}:`, result.reason?.message);
+      // Pinata's copy can be restored from Filebase via a gateway read; Filebase's via replication.
+      await queueReplication(cid.toString(), provider).catch(() => {});
+    }
+  }
+  return cid.toString();
 }
 
 /**
- * Pins a JSON document and returns its CID.
- * Not wired up yet: the Pinata integration comes in the uploads PR.
+ * Copies a file that is in our Pinata account to Filebase under the same CID.
+ * Downloads it from our gateway, rebuilds the IPFS structure with Pinata's settings, checks the
+ * root CID, and imports the result as a CAR.
  */
-// eslint-disable-next-line no-unused-vars
-export async function pinJson(document, name) {
-  throw createError(503, "Posting reviews is temporarily unavailable while uploads are being set up.");
+export async function replicateToFilebase(cidString, { maxBytes = 60 * 1024 * 1024 } = {}) {
+  const target = CID.parse(cidString);
+  const { data } = await axios.get(gatewayUrls(cidString)[0], {
+    timeout: 120_000,
+    maxContentLength: maxBytes,
+    responseType: "arraybuffer",
+  });
+  const blocks = [];
+  const blockstore = {
+    put: async (cid, bytes) => {
+      blocks.push({ cid, bytes });
+      return cid;
+    },
+    get: async () => {
+      throw new Error("not needed");
+    },
+    has: async () => false,
+  };
+  let root;
+  for await (const entry of importer([{ content: new Uint8Array(data) }], blockstore, {
+    cidVersion: 1,
+    rawLeaves: true,
+    chunker: fixedSize({ chunkSize: 262_144 }),
+    layout: balanced({ maxChildrenPerNode: 174 }),
+    reduceSingleLeafToSelf: true,
+  })) {
+    root = entry.cid;
+  }
+  if (!root.equals(target)) throw new Error(`Rebuilt ${root}, expected ${cidString}: not replicating`);
+  await filebaseImportCar(root, blocks);
+}
+
+/** Restores a document to Pinata from any gateway (verified against its CID). */
+async function restoreToPinata(cidString) {
+  for (const url of gatewayUrls(cidString).slice(1)) {
+    try {
+      const { data } = await axios.get(url, { timeout: 15_000, maxContentLength: MAX_DOCUMENT_BYTES, responseType: "arraybuffer" });
+      const bytes = new Uint8Array(data);
+      if (!(await matchesCid(cidString, bytes))) continue;
+      const got = await pinataUpload(bytes, `restore-${cidString}.json`, "application/json");
+      if (got === cidString) return;
+    } catch {
+      // try the next gateway
+    }
+  }
+  throw new Error(`Couldn't restore ${cidString} to Pinata`);
+}
+
+// --- Retry queue ----------------------------------------------------------------------------
+
+/** Records that `cid` is missing from `provider` ("pinata" | "filebase"). */
+export async function queueReplication(cid, provider = "filebase") {
+  await kv.addToSet(REPLICATION_QUEUE, `${provider}:${cid}`);
+}
+
+/** Tries every queued copy once. Returns { done, failed }. Safe to run repeatedly. */
+export async function processReplicationQueue() {
+  const items = await kv.setMembers(REPLICATION_QUEUE);
+  let done = 0;
+  let failed = 0;
+  for (const item of items) {
+    const [provider, cid] = item.split(":");
+    try {
+      if (provider === "pinata") await restoreToPinata(cid);
+      else await replicateToFilebase(cid);
+      await kv.removeFromSet(REPLICATION_QUEUE, item);
+      done++;
+    } catch (err) {
+      console.error(`IPFS: replication of ${item} failed:`, err.message);
+      failed++;
+    }
+  }
+  return { done, failed };
 }

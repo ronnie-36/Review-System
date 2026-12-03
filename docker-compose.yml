@@ -21,5 +21,18 @@ services:
       interval: 5s
       retries: 20
 
+  # Local Redis for rate limits, idempotency keys and caches. Usage: `docker compose up -d redis`
+  # then REDIS_URL=redis://127.0.0.1:6380 (6380 so it doesn't clash with a system Redis on 6379).
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
 volumes:
   db-data:

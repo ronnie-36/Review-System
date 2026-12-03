@@ -79,3 +79,14 @@ test("malformed JSON gets a 400, not a crash", async () => {
   const res = await request(app).post("/auth/phone").set("Content-Type", "application/json").send("{bad");
   assert.equal(res.status, 400);
 });
+
+test("CORS preflight allows the Idempotency-Key header for posting reviews", async () => {
+  const res = await request(app)
+    .options("/review/add")
+    .set("Origin", "http://localhost:3000")
+    .set("Access-Control-Request-Method", "POST")
+    .set("Access-Control-Request-Headers", "content-type,idempotency-key");
+  assert.equal(res.status, 204);
+  assert.match(res.headers["access-control-allow-headers"], /idempotency-key/i);
+  assert.equal(res.headers["access-control-allow-origin"], "http://localhost:3000");
+});

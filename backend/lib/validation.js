@@ -53,6 +53,54 @@ export const reviewDocument = z.object({
   audios: z.array(media).max(5).default([]),
 });
 
+// Media accepted for upload, per kind: allowed MIME types and the size cap.
+export const MEDIA_RULES = {
+  images: { types: ["image/jpeg", "image/png", "image/webp", "image/gif"], maxBytes: 10 * 1024 * 1024 },
+  videos: { types: ["video/mp4", "video/webm"], maxBytes: 50 * 1024 * 1024 },
+  audios: { types: ["audio/mpeg", "audio/mp4", "audio/webm", "audio/ogg", "audio/wav"], maxBytes: 20 * 1024 * 1024 },
+};
+export const MEDIA_PER_KIND = 5;
+
+const kindOf = (mimeType) =>
+  Object.keys(MEDIA_RULES).find((kind) => MEDIA_RULES[kind].types.includes(mimeType)) ?? null;
+export { kindOf as mediaKindOf };
+
+// POST /review/uploads: the browser describes the files it wants to upload, and gets one
+// signed upload link per file.
+export const uploadRequest = z
+  .strictObject({
+    files: z
+      .array(
+        z.strictObject({
+          mimeType: z.string().refine((t) => kindOf(t) !== null, "That file type isn't supported"),
+          size: z.number().int().positive(),
+        })
+      )
+      .min(1)
+      .max(MEDIA_PER_KIND * 3),
+  })
+  .superRefine(({ files }, ctx) => {
+    const counts = {};
+    files.forEach((file, i) => {
+      const kind = kindOf(file.mimeType);
+      if (!kind) return;
+      counts[kind] = (counts[kind] ?? 0) + 1;
+      if (file.size > MEDIA_RULES[kind].maxBytes) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["files", i, "size"],
+          message: `${kind.slice(0, -1)} files can be at most ${MEDIA_RULES[kind].maxBytes / 1024 / 1024} MB`,
+        });
+      }
+    });
+    for (const [kind, n] of Object.entries(counts)) {
+      if (n > MEDIA_PER_KIND) ctx.addIssue({ code: "custom", path: ["files"], message: `At most ${MEDIA_PER_KIND} ${kind} per review` });
+    }
+  });
+
+// Idempotency-Key header on POST /review/add: a random id the browser makes per submission.
+export const idempotencyKey = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/, "Invalid Idempotency-Key header");
+
 export const sendOtpBody = z.object({ phone });
 export const verifyOtpBody = z.object({ phone, otp });
 export const orgSearchBody = z.object({ place_id: placeId });

@@ -23,6 +23,9 @@ const schema = z.object({
   DB_USERNAME: z.string().min(1),
   DB_PASSWORD: z.string().default(""),
   DB_SSL: z.enum(["true", "false"]).default("false"),
+  // Local Docker MySQL only: lets mysql2 fetch the server's RSA key for caching_sha2_password
+  // logins over a non-TLS connection. Refused in production (use DB_SSL=true there).
+  DB_ALLOW_PUBLIC_KEY_RETRIEVAL: z.enum(["true", "false"]).default("false"),
 
   // Public URL of this API (used for the Google OAuth callback) and of the frontend (CORS + redirects).
   DOMAIN_LINK: z.url(),
@@ -46,10 +49,32 @@ const schema = z.object({
   // Comma-separated E.164 prefixes allowed to receive OTPs, e.g. "+91". Empty = any country.
   OTP_ALLOWED_PREFIXES: z.string().optional(),
 
-  IPFS_URL: z.url(),
+  // IPFS storage: Pinata (primary; also issues browser upload links) + Filebase (replica).
+  PINATA_JWT: z.string().min(100, "PINATA_JWT looks truncated"),
+  // Dedicated gateway domain, e.g. "example-123.mypinata.cloud" (no scheme, no path).
+  PINATA_GATEWAY: z.string().regex(/^[a-z0-9.-]+$/i, "PINATA_GATEWAY must be a bare domain"),
+  FILEBASE_KEY: z.string().min(1),
+  FILEBASE_SECRET: z.string().min(1),
+  FILEBASE_BUCKET: z.string().min(3),
+  // Extra read gateways tried after Pinata's and Filebase's, comma-separated, each ending in /ipfs/.
+  // Every document fetched is checked against its CID, so untrusted gateways are safe here.
+  IPFS_EXTRA_GATEWAYS: z.string().optional(),
+
+  // Shared rate-limit counters, idempotency keys and caches. Required in production; without it
+  // (local dev, tests) everything falls back to per-process memory.
+  REDIS_URL: z.string().regex(/^rediss?:\/\//, "REDIS_URL must start with redis:// or rediss://").optional(),
+
   ANCHOR_PROVIDER_URL: z.url(),
   ANCHOR_WALLET: z.string().min(1),
-});
+})
+  .refine((env) => env.NODE_ENV !== "production" || env.REDIS_URL, {
+    path: ["REDIS_URL"],
+    message: "REDIS_URL is required in production",
+  })
+  .refine((env) => env.NODE_ENV !== "production" || env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL !== "true", {
+    path: ["DB_ALLOW_PUBLIC_KEY_RETRIEVAL"],
+    message: "not allowed in production; connect with DB_SSL=true",
+  });
 
 function load() {
   // Tests run without real credentials; give them harmless placeholders.
@@ -69,6 +94,12 @@ function load() {
     ...env,
     isProduction: env.NODE_ENV === "production",
     otpAllowedPrefixes: csv(env.OTP_ALLOWED_PREFIXES),
+    // Read order: our Pinata gateway, Filebase's gateway, then any extras.
+    ipfsGateways: [
+      `https://${env.PINATA_GATEWAY}/ipfs/`,
+      "https://ipfs.filebase.io/ipfs/",
+      ...csv(env.IPFS_EXTRA_GATEWAYS),
+    ],
   };
 }
 
@@ -86,7 +117,11 @@ const testDefaults = {
   TWILIO_ACCOUNT_SID: "ACtest",
   TWILIO_AUTH_TOKEN: "test",
   TWILIO_VERIFY_SERVICE: "VAtest",
-  IPFS_URL: "https://gateway.example/ipfs/",
+  PINATA_JWT: "test.".padEnd(120, "x"),
+  PINATA_GATEWAY: "gateway.example",
+  FILEBASE_KEY: "test",
+  FILEBASE_SECRET: "test",
+  FILEBASE_BUCKET: "test-bucket",
   ANCHOR_PROVIDER_URL: "http://localhost:8899",
   ANCHOR_WALLET: "/nonexistent-test-wallet.json",
 };

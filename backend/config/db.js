@@ -13,6 +13,7 @@ export function getPool() {
       password: config.DB_PASSWORD,
       database: config.DB_NAME,
       ssl: config.DB_SSL === "true" ? { minVersion: "TLSv1.2", rejectUnauthorized: true } : undefined,
+      allowPublicKeyRetrieval: config.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === "true",
       waitForConnections: true,
       connectionLimit: 10,
       queueLimit: 0,
