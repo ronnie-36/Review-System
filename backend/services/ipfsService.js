@@ -3,9 +3,11 @@
 //  - Review documents: the server computes the CID itself (CIDv1, raw, sha256), then stores the
 //    bytes with Pinata AND Filebase (as a one-block CAR, so Filebase pins the very same CID).
 //    One success is enough to continue; failures go on a retry queue.
-//  - Media: the browser uploads straight to Pinata with a short-lived signed link. Afterwards the
-//    server copies the file to Filebase by rebuilding its exact IPFS structure (Pinata's settings:
-//    CIDv1, raw leaves, 256 KiB chunks, balanced layout) and checking the root CID matches.
+//  - Media: the browser uploads straight to Pinata with a short-lived signed link. The backup copy
+//    is made by asking Filebase to pin the same CID (Filebase fetches it from the IPFS network, so
+//    media bytes never pass through this server). That API needs a paid Filebase plan, so it's
+//    off unless MEDIA_BACKUP=filebase-pin.
+//  - Repairs: a Redis queue of missing copies, worked through by one runner at a time.
 //  - Reads: documents are fetched from a list of gateways and checked against their CID, so a
 //    wrong or tampered response from any gateway is rejected.
 import aws4 from "aws4";
@@ -15,9 +17,6 @@ import { CarWriter } from "@ipld/car/writer";
 import { CID } from "multiformats/cid";
 import * as raw from "multiformats/codecs/raw";
 import { sha256 } from "multiformats/hashes/sha2";
-import { importer } from "ipfs-unixfs-importer";
-import { fixedSize } from "ipfs-unixfs-importer/chunker";
-import { balanced } from "ipfs-unixfs-importer/layout";
 import config from "../config/env.js";
 import { kv } from "../config/redis.js";
 import { cid as cidSchema } from "../lib/validation.js";
@@ -26,6 +25,7 @@ const PINATA_API = "https://api.pinata.cloud/v3";
 const PINATA_UPLOADS = "https://uploads.pinata.cloud/v3";
 const MAX_DOCUMENT_BYTES = 64 * 1024;
 const REPLICATION_QUEUE = "ipfs:replicate";
+const REPLICATION_LOCK = "lock:ipfs-replicate";
 
 const pinataAuth = () => ({ Authorization: `Bearer ${config.PINATA_JWT}` });
 
@@ -53,29 +53,33 @@ export const gatewayUrls = (cid) => config.ipfsGateways.map((g) => g + cid);
 // --- Reads ----------------------------------------------------------------------------------
 
 /**
- * Fetches a review document and returns the parsed JSON, or null if no gateway returned bytes
- * that match the CID. Gateways are tried in order.
+ * Returns the bytes of a raw CID from the first gateway whose response hashes to that CID, or
+ * null if none does. Gateways are tried in order; mismatches are logged and skipped.
  */
-export async function fetchVerifiedJson(cidString) {
+async function fetchVerifiedBytes(cidString, { gateways = gatewayUrls(cidString), timeout = 6_000 } = {}) {
   if (!cidSchema.safeParse(cidString).success) return null;
-  for (const url of gatewayUrls(cidString)) {
+  for (const url of gateways) {
     try {
-      const { data } = await axios.get(url, {
-        timeout: 6_000,
-        maxContentLength: MAX_DOCUMENT_BYTES,
-        responseType: "arraybuffer",
-      });
+      const { data } = await axios.get(url, { timeout, maxContentLength: MAX_DOCUMENT_BYTES, responseType: "arraybuffer" });
       const bytes = new Uint8Array(data);
-      if (!(await matchesCid(cidString, bytes))) {
-        console.warn(`IPFS: content from ${new URL(url).host} doesn't match ${cidString}; trying next gateway`);
-        continue;
-      }
-      return JSON.parse(new TextDecoder().decode(bytes));
+      if (await matchesCid(cidString, bytes)) return bytes;
+      console.warn(`IPFS: content from ${new URL(url).host} doesn't match ${cidString}; trying next gateway`);
     } catch {
-      // unreachable, slow, too big or not JSON: try the next gateway
+      // unreachable, slow or too big: try the next gateway
     }
   }
   return null;
+}
+
+/** Fetches a review document and returns the parsed JSON, or null if it can't be verified. */
+export async function fetchVerifiedJson(cidString) {
+  const bytes = await fetchVerifiedBytes(cidString);
+  if (!bytes) return null;
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
 }
 
 // --- Filebase (S3-compatible API) ------------------------------------------------------------
@@ -199,89 +203,109 @@ export async function pinJson(document, name) {
   for (const [provider, result] of [["pinata", pinata], ["filebase", filebase]]) {
     if (result.status === "rejected") {
       console.error(`IPFS: ${provider} failed for ${cid}:`, result.reason?.message);
-      // Pinata's copy can be restored from Filebase via a gateway read; Filebase's via replication.
-      await queueReplication(cid.toString(), provider).catch(() => {});
+      await queueRepair("doc", provider, cid.toString()).catch(() => {});
     }
   }
   return cid.toString();
 }
 
+// --- Media backup (Filebase pin-by-CID) -------------------------------------------------------
+
+const filebasePinningToken = () =>
+  Buffer.from(`${config.FILEBASE_KEY}:${config.FILEBASE_SECRET}:${config.FILEBASE_BUCKET}`).toString("base64");
+
 /**
- * Copies a file that is in our Pinata account to Filebase under the same CID.
- * Downloads it from our gateway, rebuilds the IPFS structure with Pinata's settings, checks the
- * root CID, and imports the result as a CAR.
+ * Asks Filebase to pin a CID it fetches from the IPFS network itself (IPFS Pinning Service API).
+ * Needs a paid Filebase plan. Idempotent: pinning an already-pinned CID is fine.
  */
-export async function replicateToFilebase(cidString, { maxBytes = 60 * 1024 * 1024 } = {}) {
-  const target = CID.parse(cidString);
-  const { data } = await axios.get(gatewayUrls(cidString)[0], {
-    timeout: 120_000,
-    maxContentLength: maxBytes,
-    responseType: "arraybuffer",
+export async function filebasePinByCid(cid, name) {
+  const res = await fetch(`${config.FILEBASE_PINNING_API}/pins`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${filebasePinningToken()}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ cid, name }),
+    signal: AbortSignal.timeout(15_000),
   });
-  const blocks = [];
-  const blockstore = {
-    put: async (cid, bytes) => {
-      blocks.push({ cid, bytes });
-      return cid;
-    },
-    get: async () => {
-      throw new Error("not needed");
-    },
-    has: async () => false,
-  };
-  let root;
-  for await (const entry of importer([{ content: new Uint8Array(data) }], blockstore, {
-    cidVersion: 1,
-    rawLeaves: true,
-    chunker: fixedSize({ chunkSize: 262_144 }),
-    layout: balanced({ maxChildrenPerNode: 174 }),
-    reduceSingleLeafToSelf: true,
-  })) {
-    root = entry.cid;
-  }
-  if (!root.equals(target)) throw new Error(`Rebuilt ${root}, expected ${cidString}: not replicating`);
-  await filebaseImportCar(root, blocks);
+  if (!res.ok) throw new Error(`Filebase pin ${cid}: HTTP ${res.status}`);
 }
 
-/** Restores a document to Pinata from any gateway (verified against its CID). */
-async function restoreToPinata(cidString) {
-  for (const url of gatewayUrls(cidString).slice(1)) {
+export const mediaBackupEnabled = () => config.MEDIA_BACKUP === "filebase-pin";
+
+/**
+ * Backs up media CIDs to Filebase when MEDIA_BACKUP=filebase-pin; otherwise does nothing (media
+ * then lives on Pinata only). Never throws: failures are queued for the repair runner.
+ */
+export async function backUpMedia(cids) {
+  if (!mediaBackupEnabled()) return;
+  for (const cid of cids) {
     try {
-      const { data } = await axios.get(url, { timeout: 15_000, maxContentLength: MAX_DOCUMENT_BYTES, responseType: "arraybuffer" });
-      const bytes = new Uint8Array(data);
-      if (!(await matchesCid(cidString, bytes))) continue;
-      const got = await pinataUpload(bytes, `restore-${cidString}.json`, "application/json");
-      if (got === cidString) return;
-    } catch {
-      // try the next gateway
-    }
-  }
-  throw new Error(`Couldn't restore ${cidString} to Pinata`);
-}
-
-// --- Retry queue ----------------------------------------------------------------------------
-
-/** Records that `cid` is missing from `provider` ("pinata" | "filebase"). */
-export async function queueReplication(cid, provider = "filebase") {
-  await kv.addToSet(REPLICATION_QUEUE, `${provider}:${cid}`);
-}
-
-/** Tries every queued copy once. Returns { done, failed }. Safe to run repeatedly. */
-export async function processReplicationQueue() {
-  const items = await kv.setMembers(REPLICATION_QUEUE);
-  let done = 0;
-  let failed = 0;
-  for (const item of items) {
-    const [provider, cid] = item.split(":");
-    try {
-      if (provider === "pinata") await restoreToPinata(cid);
-      else await replicateToFilebase(cid);
-      await kv.removeFromSet(REPLICATION_QUEUE, item);
-      done++;
+      await filebasePinByCid(cid, `media-${cid}`);
     } catch (err) {
-      console.error(`IPFS: replication of ${item} failed:`, err.message);
-      failed++;
+      console.error("IPFS: media backup failed:", err.message);
+      await queueRepair("media", "filebase", cid).catch(() => {});
     }
   }
-  return { done, failed };
+}
+
+// --- Repairs --------------------------------------------------------------------------------
+
+/** Records a missing copy: kind "doc" | "media", provider "pinata" | "filebase". */
+export async function queueRepair(kind, provider, cid) {
+  await kv.addToSet(REPLICATION_QUEUE, `${kind}:${provider}:${cid}`);
+}
+
+async function repair(kind, provider, cid) {
+  if (kind === "media") {
+    if (provider !== "filebase" || !mediaBackupEnabled()) return false; // leave it queued
+    await filebasePinByCid(cid, `media-${cid}`);
+    return true;
+  }
+  // Documents are tiny: fetch a verified copy from the other provider's gateway and re-store it.
+  const bytes = await fetchVerifiedBytes(cid, { timeout: 15_000 });
+  if (!bytes) throw new Error(`no verified copy of ${cid} found to repair from`);
+  const parsed = CID.parse(cid);
+  if (provider === "pinata") {
+    const got = await pinataUpload(bytes, `review-${cid}.json`, "application/json");
+    if (got !== cid) throw new Error(`Pinata returned ${got}, expected ${cid}`);
+  } else {
+    await filebaseImportCar(parsed, [{ cid: parsed, bytes }]);
+  }
+  return true;
+}
+
+let runningHere = false;
+
+/**
+ * Works through the repair queue once. Only one runner at a time: per process (flag) and across
+ * instances (Redis lock), so repairs never pile up. Returns { done, failed, skipped }.
+ */
+export async function processReplicationQueue() {
+  if (runningHere) return { done: 0, failed: 0, skipped: 0 };
+  runningHere = true;
+  const owner = `${process.pid}-${Date.now()}`;
+  try {
+    if (!(await kv.set(REPLICATION_LOCK, owner, 600, { onlyIfAbsent: true }))) {
+      return { done: 0, failed: 0, skipped: 0 }; // another instance is on it
+    }
+    let done = 0;
+    let failed = 0;
+    let skipped = 0;
+    for (const item of await kv.setMembers(REPLICATION_QUEUE)) {
+      const [kind, provider, cid] = item.split(":");
+      try {
+        if (await repair(kind, provider, cid)) {
+          await kv.removeFromSet(REPLICATION_QUEUE, item);
+          done++;
+        } else {
+          skipped++;
+        }
+      } catch (err) {
+        console.error(`IPFS: repair of ${item} failed:`, err.message);
+        failed++;
+      }
+    }
+    if ((await kv.get(REPLICATION_LOCK)) === owner) await kv.del(REPLICATION_LOCK);
+    return { done, failed, skipped };
+  } finally {
+    runningHere = false;
+  }
 }

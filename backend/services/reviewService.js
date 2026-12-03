@@ -88,20 +88,10 @@ export async function addReview(input, userId) {
   const address = await chain.createReview(org.chainID, userChainId(userId), input.rating, contentCid);
 
   kv.del(orgCacheKey(org.orgID), userCacheKey(userId)).catch(() => {});
-  backUpMedia(mediaCids);
+  // Asks Filebase to pin the media CIDs (a few small API calls; no file bytes through this
+  // server). Does nothing while MEDIA_BACKUP is off. Never throws; failures are queued.
+  ipfs.backUpMedia(mediaCids).catch(() => {});
   return address.toBase58();
-}
-
-// Copies media to Filebase after responding. Anything that fails stays queued for a retry.
-// (On Cloud Run this needs CPU allocated outside requests, or the scheduled retry job.)
-function backUpMedia(cids) {
-  if (!cids.length) return;
-  (async () => {
-    for (const cid of cids) {
-      await ipfs.queueReplication(cid, "filebase").catch(() => {});
-    }
-    await ipfs.processReplicationQueue();
-  })().catch((err) => console.error("IPFS: media backup failed:", err.message));
 }
 
 export async function getOrgReviews(orgId) {

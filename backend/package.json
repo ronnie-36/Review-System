@@ -23,7 +23,6 @@
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
     "http-errors": "^2.0.1",
-    "ipfs-unixfs-importer": "^17.1.1",
     "jsonwebtoken": "^9.0.3",
     "morgan": "^1.12.1",
     "multiformats": "^14.0.6",

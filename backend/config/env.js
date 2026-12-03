@@ -56,6 +56,11 @@ const schema = z.object({
   FILEBASE_KEY: z.string().min(1),
   FILEBASE_SECRET: z.string().min(1),
   FILEBASE_BUCKET: z.string().min(3),
+  // Media backup: "filebase-pin" asks Filebase to pin each media CID (IPFS Pinning Service API,
+  // paid Filebase plans only). "off" keeps media on Pinata only. Review documents are always
+  // stored with both providers.
+  MEDIA_BACKUP: z.enum(["off", "filebase-pin"]).default("off"),
+  FILEBASE_PINNING_API: z.url().default("https://api.filebase.io/v1/ipfs"),
   // Extra read gateways tried after Pinata's and Filebase's, comma-separated, each ending in /ipfs/.
   // Every document fetched is checked against its CID, so untrusted gateways are safe here.
   IPFS_EXTRA_GATEWAYS: z.string().optional(),
