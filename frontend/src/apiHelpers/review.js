@@ -29,13 +29,13 @@ export const fetchReviewsByOrg = (orgID) => fetchReviews("review/byorg/" + encod
  * Uploads files straight to IPFS storage. The backend hands out one short-lived upload link per
  * file; each file is POSTed to its link and comes back with a CID. Returns the CIDs in order.
  */
-export const uploadMedia = async (files) => {
+export const uploadMedia = async (files, mimeOf = (f) => f.type) => {
   if (files.length === 0) return [];
   const response = await fetch(API + "review/uploads", {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ files: files.map((f) => ({ mimeType: f.type, size: f.size })) }),
+    body: JSON.stringify({ files: files.map((f) => ({ mimeType: mimeOf(f), size: f.size })) }),
   });
   if (!response.ok) throw new Error(await errorMessage(response, "Unable to prepare the upload"));
   const { uploads } = await response.json();
@@ -45,7 +45,13 @@ export const uploadMedia = async (files) => {
       const form = new FormData();
       form.append("file", file, file.name);
       const res = await fetch(uploads[i].url, { method: "POST", body: form });
-      if (!res.ok) throw new Error(`Unable to upload ${file.name}`);
+      if (!res.ok) {
+        throw new Error(
+          res.status === 400 || res.status === 415
+            ? `${file.name}: the file's contents don't match a supported type`
+            : `Unable to upload ${file.name}. Please try again.`
+        );
+      }
       const { data } = await res.json();
       return data.cid;
     })

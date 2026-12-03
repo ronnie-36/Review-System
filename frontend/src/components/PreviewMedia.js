@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState } from "react";
 import { Input } from "reactstrap";
 
 import removeImg from "./assets/remove.svg";
@@ -33,68 +33,21 @@ function PreviewMedia({
 
   const [value, setValue] = useState("");
 
-  const imagePattern = useMemo(() => /image\/\w+/, []),
-    videoPattern = useMemo(() => /video\/\w+/, []),
-    audioPattern = useMemo(() => /audio\/\w+/, []);
+  // Which list (images/videos/audios) this attachment is in. Looked up by id rather than by MIME
+  // type, because some files (e.g. .m4a on some systems) arrive with no type at all.
+  const kind = ["images", "videos", "audios"].find((k) => newReview[k].some((m) => m.id === id));
+
   useEffect(() => {
-    function getValue() {
-      if (imagePattern.test(type)) {
-        return newReview.images.find((image) => image.id === id)?.caption;
-      } else if (videoPattern.test(type)) {
-        return newReview.videos.find((video) => video.id === id)?.caption;
-      } else if (audioPattern.test(type)) {
-        return newReview.audios.find((audio) => audio.id === id)?.caption;
-      }
-    }
+    const caption = kind ? newReview[kind].find((m) => m.id === id)?.caption : undefined;
+    setValue(caption ?? "");
+  }, [newReview, id, kind]);
 
-    const temp = getValue();
-    if (temp === undefined) {
-      setValue("");
-    } else {
-      setValue(temp);
-    }
-  }, [imagePattern, videoPattern, audioPattern, newReview, id, type]);
-
-  function changeParentValue(e) {
-    let index;
-
-    if (imagePattern.test(type)) {
-      index = newReview.images.findIndex((image) => image.id === id);
-      setNewReview((newReview) => {
-        return {
-          ...newReview,
-          images: [
-            ...newReview.images.slice(0, index),
-            { ...newReview.images[index], caption: value },
-            ...newReview.images.slice(index + 1),
-          ],
-        };
-      });
-    } else if (videoPattern.test(type)) {
-      index = newReview.videos.findIndex((video) => video.id === id);
-      setNewReview((newReview) => {
-        return {
-          ...newReview,
-          videos: [
-            ...newReview.videos.slice(0, index),
-            { ...newReview.videos[index], caption: value },
-            ...newReview.videos.slice(index + 1),
-          ],
-        };
-      });
-    } else if (audioPattern.test(type)) {
-      index = newReview.audios.findIndex((audio) => audio.id === id);
-      setNewReview((newReview) => {
-        return {
-          ...newReview,
-          audios: [
-            ...newReview.audios.slice(0, index),
-            { ...newReview.audios[index], caption: value },
-            ...newReview.audios.slice(index + 1),
-          ],
-        };
-      });
-    }
+  function changeParentValue() {
+    if (!kind) return;
+    setNewReview((old) => ({
+      ...old,
+      [kind]: old[kind].map((m) => (m.id === id ? { ...m, caption: value } : m)),
+    }));
   }
 
   if (status === "error_file_size" || status === "error_validation") {

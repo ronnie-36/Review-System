@@ -162,7 +162,7 @@ export async function findPinataFile(cid) {
 }
 
 /** A one-time link the browser can upload a single file to (POST multipart, field "file"). */
-export async function createUploadUrl({ mimeType, maxBytes, expiresSeconds = 600 }) {
+export async function createUploadUrl({ mimeTypes, maxBytes, expiresSeconds = 600 }) {
   const res = await fetch(`${PINATA_UPLOADS}/files/sign`, {
     method: "POST",
     headers: { ...pinataAuth(), "Content-Type": "application/json" },
@@ -171,7 +171,7 @@ export async function createUploadUrl({ mimeType, maxBytes, expiresSeconds = 600
       date: Math.floor(Date.now() / 1000),
       expires: expiresSeconds,
       max_file_size: maxBytes,
-      allow_mime_types: [mimeType],
+      allow_mime_types: mimeTypes,
     }),
     signal: AbortSignal.timeout(10_000),
   });
