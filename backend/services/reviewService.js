@@ -1,18 +1,45 @@
 import createError from "http-errors";
-import { REVIEW_DOC_SCHEMA, reviewDocument } from "../lib/validation.js";
+import { kv } from "../config/redis.js";
+import { MEDIA_RULES, mediaKindOf, REVIEW_DOC_SCHEMA, reviewDocument } from "../lib/validation.js";
 import { userChainId } from "./chainId.js";
 import * as chain from "./chainService.js";
 import * as ipfs from "./ipfsService.js";
 import * as orgService from "./orgService.js";
 
-const toMedia = (items) => items.map((m) => ({ url: ipfs.gatewayUrl(m.cid), caption: m.caption }));
+const CACHE_SECONDS = 60;
+const orgCacheKey = (orgId) => `cache:reviews:org:${orgId}`;
+const userCacheKey = (userId) => `cache:reviews:user:${userId}`;
 
-/** Turns an on-chain review account (+ its IPFS document) into the JSON the frontend renders. */
+// The cache is an optimisation: if Redis is down, read and write straight through.
+async function cached(key, compute) {
+  try {
+    const hit = await kv.get(key);
+    if (hit) return JSON.parse(hit);
+  } catch {
+    // cache unavailable
+  }
+  const value = await compute();
+  // Don't cache a list with missing content, so a brief gateway problem doesn't stick.
+  if (!value.some((r) => r.contentUnavailable)) {
+    kv.set(key, JSON.stringify(value), CACHE_SECONDS).catch(() => {});
+  }
+  return value;
+}
+
+// Each media item gets its gateway URLs in fallback order; the frontend tries the next on error.
+const toMedia = (items) =>
+  items.map((m) => {
+    const urls = ipfs.gatewayUrls(m.cid);
+    return { cid: m.cid, url: urls[0], urls, caption: m.caption };
+  });
+
+/** Turns an on-chain review account (+ its verified IPFS document) into what the frontend renders. */
 async function present({ address, data }) {
-  const parsed = reviewDocument.safeParse(await ipfs.fetchJson(data.contentCid));
+  const parsed = reviewDocument.safeParse(await ipfs.fetchVerifiedJson(data.contentCid));
   const doc = parsed.success ? parsed.data : null;
   return {
     reviewID: address, // the review's on-chain account address
+    contentCid: data.contentCid, // lets anyone re-check the content against the chain
     rating: data.rating,
     time: new Date(Number(data.createdAt.toString()) * 1000).toISOString(),
     text: doc?.text ?? "",
@@ -23,10 +50,32 @@ async function present({ address, data }) {
   };
 }
 
+/**
+ * Media must have been uploaded through our signed links (so it's in our Pinata account), be the
+ * right kind for the list it's in, and be within the size cap. This stops reviews from pointing
+ * at arbitrary content elsewhere on IPFS.
+ */
+async function checkMedia(input) {
+  const items = ["images", "videos", "audios"].flatMap((kind) => input[kind].map((m) => ({ kind, cid: m.cid })));
+  if (new Set(items.map((m) => m.cid)).size !== items.length) {
+    throw createError(400, "The same file is attached more than once.");
+  }
+  const files = await Promise.all(items.map((m) => ipfs.findPinataFile(m.cid)));
+  items.forEach((m, i) => {
+    const file = files[i];
+    if (!file) throw createError(400, "One of the attachments wasn't uploaded through Starstone. Please upload it again.");
+    if (mediaKindOf(file.mimeType) !== m.kind || file.size > MEDIA_RULES[m.kind].maxBytes) {
+      throw createError(400, "One of the attachments has the wrong type or is too large.");
+    }
+  });
+  return items.map((m) => m.cid);
+}
+
 /** `input` is validated by lib/validation.js#newReview. Returns the review's on-chain address. */
 export async function addReview(input, userId) {
   const org = await orgService.findById(input.org);
   if (!org) throw createError(404, "Organization not found");
+  const mediaCids = await checkMedia(input);
 
   const document = {
     schema: REVIEW_DOC_SCHEMA,
@@ -37,25 +86,33 @@ export async function addReview(input, userId) {
   };
   const contentCid = await ipfs.pinJson(document, `review-${org.orgID}`);
   const address = await chain.createReview(org.chainID, userChainId(userId), input.rating, contentCid);
+
+  kv.del(orgCacheKey(org.orgID), userCacheKey(userId)).catch(() => {});
+  // Asks Filebase to pin the media CIDs (a few small API calls; no file bytes through this
+  // server). Does nothing while MEDIA_BACKUP is off. Never throws; failures are queued.
+  ipfs.backUpMedia(mediaCids).catch(() => {});
   return address.toBase58();
 }
 
 export async function getOrgReviews(orgId) {
   const org = await orgService.findById(orgId);
   if (!org) throw createError(404, "Organization not found");
-  const reviews = await chain.fetchOrgReviews(org.chainID);
-  return Promise.all(reviews.map(present));
+  return cached(orgCacheKey(orgId), async () =>
+    Promise.all((await chain.fetchOrgReviews(org.chainID)).map(present))
+  );
 }
 
 export async function getUserReviews(userId) {
-  const reviews = await chain.fetchUserReviews(userChainId(userId));
-  const orgs = await orgService.findByChainAddresses([
-    ...new Set(reviews.map((r) => r.data.organization.toBase58())),
-  ]);
-  return Promise.all(
-    reviews.map(async (r) => ({
-      ...(orgs.get(r.data.organization.toBase58()) ?? {}),
-      ...(await present(r)),
-    }))
-  );
+  return cached(userCacheKey(userId), async () => {
+    const reviews = await chain.fetchUserReviews(userChainId(userId));
+    const orgs = await orgService.findByChainAddresses([
+      ...new Set(reviews.map((r) => r.data.organization.toBase58())),
+    ]);
+    return Promise.all(
+      reviews.map(async (r) => ({
+        ...(orgs.get(r.data.organization.toBase58()) ?? {}),
+        ...(await present(r)),
+      }))
+    );
+  });
 }

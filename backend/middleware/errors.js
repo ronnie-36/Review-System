@@ -1,6 +1,7 @@
 import createError from "http-errors";
 import { ZodError, z } from "zod";
 import config from "../config/env.js";
+import { RedisUnavailableError } from "../config/redis.js";
 
 /** Validates req[source] against a zod schema and replaces it with the parsed value. */
 export const validate =
@@ -39,9 +40,19 @@ export function errorHandler(err, req, res, next) {
       errors: z.flattenError(err).fieldErrors,
     });
   }
+  // A dependency being down (e.g. Redis, wrapped by the rate-limit store) keeps its own 503 and
+  // user-facing message, wherever it sits in the error's cause chain.
+  let unavailable = err;
+  while (unavailable && !(unavailable instanceof RedisUnavailableError)) unavailable = unavailable.cause;
+  if (unavailable) {
+    return res.status(503).set("Retry-After", "60").json({ status: "error", message: unavailable.message });
+  }
+
   // body-parser marks malformed JSON / oversized bodies with a 4xx status.
   const status = err.status ?? err.statusCode ?? 500;
-  const expose = status < 500 && (err.expose ?? true);
+  // Messages we wrote with createError() are meant for users, 5xx included ("Couldn't reach
+  // Google Places..."). Anything else (a bug, a library error) stays generic.
+  const expose = createError.isHttpError(err) || status < 500;
   if (status >= 500) console.error(err);
   res.status(status).json({
     status: "error",

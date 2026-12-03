@@ -1,41 +1,80 @@
-// Rate limits. In-memory, so each server instance counts separately; with several Cloud Run
-// instances the effective limit is a multiple of these. Twilio Verify adds its own per-number
-// limits on top, and geo permissions + OTP_ALLOWED_PREFIXES limit SMS-pumping exposure.
+// Rate limits. With REDIS_URL the counters live in Redis and are shared by every server instance.
+// Without it (local dev, tests) each process counts on its own.
+//
+// If Redis is unreachable, limits that guard spending (OTP SMS, on-chain writes, uploads) refuse
+// requests (failClosed); the general limits let requests through so the site stays up.
 import { rateLimit, ipKeyGenerator } from "express-rate-limit";
+import { RedisStore } from "rate-limit-redis";
+import { getRedis, usingRedis } from "../config/redis.js";
 
-const limiter = (windowMinutes, limit, message, keyGenerator) =>
+const redisStore = (name) =>
+  new RedisStore({
+    prefix: `rl:${name}:`,
+    sendCommand: async (...args) => (await getRedis()).sendCommand(args),
+  });
+
+const limiter = ({ name, windowMinutes, limit, message, keyGenerator, failClosed = false }) =>
   rateLimit({
     windowMs: windowMinutes * 60 * 1000,
     limit,
     standardHeaders: "draft-8",
     legacyHeaders: false,
     keyGenerator,
+    store: usingRedis() ? redisStore(name) : undefined,
+    passOnStoreError: !failClosed,
     handler: (req, res) => res.status(429).json({ status: "error", message }),
   });
 
 const byIp = (req) => ipKeyGenerator(req.ip);
+const byUserOrIp = (req) => (req.user ? `user:${req.user.id}` : byIp(req));
 
 const TRY_LATER = "Too many requests. Please wait a few minutes and try again.";
 
-export const apiLimiter = limiter(15, 600, TRY_LATER);
+export const apiLimiter = limiter({ name: "api", windowMinutes: 15, limit: 600, message: TRY_LATER });
 
 // OTP sends cost money per message: limit per client IP and per destination number.
-export const otpSendIpLimiter = limiter(15, 5, "Too many codes requested. Try again in 15 minutes.");
-export const otpSendPhoneLimiter = limiter(
-  60,
-  3,
-  "Too many codes sent to this number. Try again in an hour.",
-  (req) => (typeof req.body?.phone === "string" ? `phone:${req.body.phone.trim()}` : byIp(req))
-);
-export const otpVerifyLimiter = limiter(15, 10, "Too many attempts. Try again in 15 minutes.");
+export const otpSendIpLimiter = limiter({
+  name: "otp-ip",
+  windowMinutes: 15,
+  limit: 5,
+  message: "Too many codes requested. Try again in 15 minutes.",
+  failClosed: true,
+});
+export const otpSendPhoneLimiter = limiter({
+  name: "otp-phone",
+  windowMinutes: 60,
+  limit: 3,
+  message: "Too many codes sent to this number. Try again in an hour.",
+  keyGenerator: (req) => (typeof req.body?.phone === "string" ? `phone:${req.body.phone.trim()}` : byIp(req)),
+  failClosed: true,
+});
+export const otpVerifyLimiter = limiter({
+  name: "otp-verify",
+  windowMinutes: 15,
+  limit: 10,
+  message: "Too many attempts. Try again in 15 minutes.",
+  failClosed: true,
+});
 
 // Looking up a new place calls the (paid) Google Places API.
-export const orgSearchLimiter = limiter(15, 60, TRY_LATER);
+export const orgSearchLimiter = limiter({ name: "org", windowMinutes: 15, limit: 60, message: TRY_LATER });
 
 // Each review is a Solana transaction paid by the server wallet.
-export const reviewWriteLimiter = limiter(
-  60,
-  10,
-  "You've posted a lot of reviews recently. Try again in an hour.",
-  (req) => (req.user ? `user:${req.user.id}` : byIp(req))
-);
+export const reviewWriteLimiter = limiter({
+  name: "review",
+  windowMinutes: 60,
+  limit: 10,
+  message: "You've posted a lot of reviews recently. Try again in an hour.",
+  keyGenerator: byUserOrIp,
+  failClosed: true,
+});
+
+// Upload links let the browser store files in our Pinata account.
+export const uploadLimiter = limiter({
+  name: "upload",
+  windowMinutes: 60,
+  limit: 30,
+  message: "Too many uploads recently. Try again in an hour.",
+  keyGenerator: byUserOrIp,
+  failClosed: true,
+});
