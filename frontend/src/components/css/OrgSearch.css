@@ -69,3 +69,11 @@
         height: 50vh
     }
 }
+/* Google's Place Autocomplete widget (Places API (New)), placed in the map's top-left corner. */
+#place-autocomplete {
+    width: min(420px, calc(100% - 20px));
+    margin: 10px;
+    color-scheme: light;
+    box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.3);
+    border-radius: 0.5rem;
+}
