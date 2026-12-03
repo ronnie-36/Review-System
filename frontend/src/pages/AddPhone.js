@@ -8,7 +8,7 @@ import { isValidPhoneNumber } from "react-phone-number-input";
 import { sendOTPMobile, verifyMobileOTP } from "../apiHelpers/authentication";
 import { toast } from "react-toastify";
 
-function AddPhone() {
+function AddPhone({ setLogged }) {
   const [user, setUser] = useState({ mobile: "", id: null });
   const [errors, setErrors] = useState({ mobile: "" });
   const [OTPSent, setOTPSent] = useState(false);
@@ -64,6 +64,7 @@ function AddPhone() {
     const response = await verifyMobileOTP(user.mobile, OTP, user.id);
 
     if (response.status === "success") {
+      await setLogged(true);
       navigate("/");
     } else if (response.message === "Phone number exists.") {
       toast.error("User already exists with this mobile number");

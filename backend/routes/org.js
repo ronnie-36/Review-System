@@ -1,46 +1,22 @@
 import express from "express";
-import { optionalJwtAuth } from "../middleware/auth.js";
-import orgService from "../services/orgService.js";
-let router = express.Router();
+import { validate } from "../middleware/errors.js";
+import { orgSearchLimiter } from "../middleware/rateLimits.js";
+import { orgSearchBody } from "../lib/validation.js";
+import * as orgService from "../services/orgService.js";
 
-// @desc    Searching org
-// @route   POST /org/search
-router.post('/search', optionalJwtAuth, async function (req, res, next) {
-    try {
-        const { place_id } = req.body;
-        let existingOrg = await orgService.checkExistOrg(place_id);
-        if (existingOrg) {
-            res.status(200);
-            res.json(existingOrg);
-            return res.end();
-        }
-        else {
-            if (req.user) {
-                await orgService.addOrg(place_id).then((newOrg) => {
-                    if (!newOrg) {
-                        res.status(500);
-                        return res.end();
-                    }
-                    else {
-                        res.status(200);
-                        res.json(newOrg);
-                        return res.end();
-                    }
-                })
-                    .catch(err => {
-                        throw (err);
-                    });
-            }
-            else {
-                res.status(404);
-                res.json("Org Not Found");
-                return res.end();
-            }
-        }
-    }
-    catch (e) {
-        next(e);
-    }
+const router = express.Router();
+
+// @route POST /org/search {place_id}
+// Returns the org for a Google place. Only signed-in users (with a verified phone) can add a
+// place we haven't seen yet, because that calls the paid Places API.
+router.post("/search", orgSearchLimiter, validate(orgSearchBody), async (req, res) => {
+  const { place_id } = req.body;
+  const canCreate = Boolean(req.user?.phone);
+  const org = canCreate
+    ? await orgService.getOrCreateByPlaceId(place_id)
+    : await orgService.findByPlaceId(place_id);
+  if (!org) return res.status(404).json("Org Not Found"); // the frontend matches this string
+  res.json(org);
 });
 
 export default router;

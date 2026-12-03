@@ -1,23 +1,13 @@
+// The session cookie is httpOnly (not readable from JS), so ask the backend who is signed in.
+// Returns the user's profile ({ id, firstName, lastName, email, phone, hasPhone }) or null.
 export const checkLogin = async () => {
   const url = process.env.REACT_APP_BACKEND_URL + "auth/check";
-
-  const options = {
-    method: "GET",
-    credentials: "include",
-  };
-  let returnValue;
-  await fetch(url, options)
-    .then((response) => {
-      if (response.status === 401) {
-        returnValue = { status: "error", message: "unauthorised" };
-      } else if (response.status === 200) {
-        returnValue = { status: "success", message: "authorised" };
-      }
-    })
-    .catch((error) => {
-      returnValue = { status: "error", message: { ...error } };
-    });
-  return returnValue;
+  try {
+    const response = await fetch(url, { method: "GET", credentials: "include" });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
 };
 
 export const loginWithGoogle = async () => {
@@ -75,9 +65,13 @@ export const verifyMobileOTP = async (mobile, otp, id) => {
 export const logout = async () => {
   const url = process.env.REACT_APP_BACKEND_URL + "auth/logout";
   const options = {
-    method: "GET",
+    method: "POST",
     credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
   };
 
-  return await fetch(url, options).then((response) => response.json());
+  return await fetch(url, options)
+    .then((response) => response.json())
+    .catch(() => ({ status: "error" }));
 };

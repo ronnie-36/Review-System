@@ -1,8 +1,6 @@
 import "./App.css";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
-import Cookies from "js-cookie";
-import jwt_decode from "jwt-decode";
 import "react-toastify/dist/ReactToastify.css";
 
 import Login from "./pages/Login";
@@ -15,40 +13,34 @@ import { ToastContainer } from "react-toastify";
 import { Spinner } from "reactstrap";
 
 function App() {
-  const [logged, setLogged] = useState(false);
-  const [userID, setUserID] = useState(localStorage.getItem("user"));
-  const [org, setOrg] = useState(JSON.parse(localStorage.getItem("org")));
+  const [user, setUser] = useState(null);
+  const [org, setOrg] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("org"));
+    } catch {
+      return null;
+    }
+  });
   const [authLoading, setAuthLoading] = useState(true);
 
-  useEffect(() => {
-    const temp = JSON.parse(localStorage.getItem("org"));
-    setOrg(temp);
+  // A user counts as logged in once their phone is verified (Google sign-ins add it at /addphone).
+  const logged = Boolean(user?.hasPhone);
+  const userID = logged ? user.id : null;
 
-    const cookie = Cookies.get();
-    if (cookie.jwt) {
-      const decoded = jwt_decode(cookie.jwt);
-      if (decoded && decoded.id) {
-        (async () => {
-          const response = await checkLogin();
-          if (response.status !== "success") {
-            setLogged(false);
-            localStorage.setItem("user", null);
-          } else {
-            setLogged(true);
-            setUserID(decoded.id);
-            localStorage.setItem("user", decoded.id);
-          }
-        })();
-      } else {
-        setLogged(false);
-        localStorage.setItem("user", null);
-      }
-    } else {
-      setLogged(false);
-      localStorage.setItem("user", null);
-    }
-    setAuthLoading(false);
+  // Re-reads the session from the backend; call after logging in or out.
+  const refreshAuth = useCallback(async () => {
+    setUser(await checkLogin());
   }, []);
+
+  const setLogged = useCallback(
+    (value) => (value ? refreshAuth() : setUser(null)),
+    [refreshAuth]
+  );
+
+  useEffect(() => {
+    localStorage.removeItem("user"); // no longer used; the session lives in an httpOnly cookie
+    refreshAuth().finally(() => setAuthLoading(false));
+  }, [refreshAuth]);
 
   return (
     <>
