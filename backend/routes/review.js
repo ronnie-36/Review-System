@@ -15,9 +15,10 @@ const router = express.Router();
 // "file") straight to its link and gets back the file's CID, then lists the CIDs in /review/add.
 router.post("/uploads", requireUser(), uploadLimiter, validate(uploadRequest), async (req, res) => {
   const uploads = await Promise.all(
-    req.body.files.map(async ({ mimeType }) => ({
-      url: await ipfs.createUploadUrl({ mimeType, maxBytes: MEDIA_RULES[mediaKindOf(mimeType)].maxBytes }),
-    }))
+    req.body.files.map(async ({ mimeType }) => {
+      const rules = MEDIA_RULES[mediaKindOf(mimeType)];
+      return { url: await ipfs.createUploadUrl({ mimeTypes: rules.signTypes, maxBytes: rules.maxBytes }) };
+    })
   );
   res.json({ status: "success", uploads });
 });

@@ -6,7 +6,7 @@ import request from "supertest";
 import app from "../app.js";
 import config from "../config/env.js";
 import { onceForKey } from "../lib/idempotency.js";
-import { uploadRequest } from "../lib/validation.js";
+import { MEDIA_RULES, mediaKindOf, normalizeMime, uploadRequest } from "../lib/validation.js";
 import { fetchVerifiedJson, matchesCid, rawCid } from "../services/ipfsService.js";
 
 const enc = (obj) => new TextEncoder().encode(JSON.stringify(obj));
@@ -124,4 +124,26 @@ test("upload links and posting require login", async () => {
   assert.equal(uploads.status, 401);
   const add = await request(app).post("/review/add").set("Idempotency-Key", "abcdefghijklmnop").send({});
   assert.equal(add.status, 401);
+});
+
+test("media types: browser and Pinata spellings map to the same kind", () => {
+  // What Pinata detected for real files (probed 4 Dec 2026), plus common browser spellings.
+  const cases = {
+    "audio/x-wav": "audios", "audio/wav": "audios", "audio/x-m4a": "audios", "audio/mp4": "audios",
+    "audio/ogg; codecs=opus": "audios", "Audio/MPEG": "audios", "audio/mp3": "audios", "audio/webm": "audios",
+    "video/mp4": "videos", "video/quicktime": "videos", "video/webm": "videos",
+    "image/jpeg": "images", "image/png": "images",
+  };
+  for (const [mime, kind] of Object.entries(cases)) assert.equal(mediaKindOf(mime), kind, mime);
+  for (const mime of ["image/svg+xml", "text/html", "application/pdf", "audio/flac", ""]) {
+    assert.equal(mediaKindOf(mime), null, mime);
+  }
+  assert.equal(normalizeMime(" Audio/OGG ; codecs=opus"), "audio/ogg");
+});
+
+test("upload links are signed for the whole family, but never SVG", () => {
+  assert.deepEqual(MEDIA_RULES.audios.signTypes, ["audio/*"]);
+  assert.deepEqual(MEDIA_RULES.videos.signTypes, ["video/*"]);
+  assert.ok(!MEDIA_RULES.images.signTypes.some((t) => t.includes("*") || t.includes("svg")));
+  assert.ok(uploadRequest.safeParse({ files: [{ mimeType: "audio/x-m4a", size: 1000 }] }).success);
 });

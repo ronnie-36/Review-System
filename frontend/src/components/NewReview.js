@@ -10,13 +10,32 @@ import { toast } from "react-toastify";
 // Must match the backend's limits (backend/lib/validation.js).
 const TEXT_MAX = 1000;
 const CAPTION_MAX = 200;
+// Accepted MIME spellings per kind (browsers and Pinata name some formats differently).
 const MEDIA = {
-  images: { types: ["image/jpeg", "image/png", "image/webp", "image/gif"], maxMB: 10 },
-  videos: { types: ["video/mp4", "video/webm"], maxMB: 50 },
-  audios: { types: ["audio/mpeg", "audio/mp4", "audio/webm", "audio/ogg", "audio/wav"], maxMB: 20 },
+  images: { types: ["image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/webp", "image/gif"], maxMB: 10 },
+  videos: { types: ["video/mp4", "video/webm", "video/quicktime"], maxMB: 50 },
+  audios: {
+    types: [
+      "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac",
+      "audio/webm", "audio/ogg", "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave",
+    ],
+    maxMB: 20,
+  },
+};
+// Some systems report no type for e.g. .m4a; fall back to the extension.
+const BY_EXTENSION = {
+  jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif",
+  mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
+  mp3: "audio/mpeg", m4a: "audio/x-m4a", aac: "audio/aac", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", wav: "audio/wav",
 };
 const PER_KIND = 5;
-const kindOf = (type) => Object.keys(MEDIA).find((k) => MEDIA[k].types.includes(type));
+const mimeOf = (file) =>
+  (file.type || BY_EXTENSION[file.name.split(".").pop().toLowerCase()] || "").split(";")[0].trim().toLowerCase();
+const kindOf = (file) => Object.keys(MEDIA).find((k) => MEDIA[k].types.includes(mimeOf(file)));
+const ACCEPT = [
+  ...Object.values(MEDIA).flatMap((m) => m.types),
+  ...Object.keys(BY_EXTENSION).map((ext) => "." + ext),
+].join(",");
 
 const emptyReview = { rating: 0, text: "", videos: [], images: [], audios: [] };
 
@@ -53,7 +72,7 @@ function NewReview({ org, setAddSection, setReviews }) {
 
       setStage(media.length ? "Uploading attachments…" : "");
       const kinds = ["images", "videos", "audios"];
-      const cids = await uploadMedia(kinds.flatMap((k) => newReview[k].map((m) => m.file)));
+      const cids = await uploadMedia(kinds.flatMap((k) => newReview[k].map((m) => m.file)), mimeOf);
       let i = 0;
       const withCids = Object.fromEntries(
         kinds.map((k) => [k, newReview[k].map((m) => ({ cid: cids[i++], caption: (m.caption || "").trim() }))])
@@ -82,8 +101,11 @@ function NewReview({ org, setAddSection, setReviews }) {
   };
 
   const handleChangeStatus = ({ meta, file }, status) => {
-    const kind = kindOf(file.type);
-    if (!kind) return;
+    const kind = kindOf(file);
+    if (!kind) {
+      if (status === "done") toast.error(`${file.name}: that file type isn't supported`);
+      return;
+    }
     if (status === "done") {
       if (file.size > MEDIA[kind].maxMB * 1024 * 1024) {
         toast.error(`${file.name} is larger than ${MEDIA[kind].maxMB} MB`);
@@ -145,10 +167,12 @@ function NewReview({ org, setAddSection, setReviews }) {
             PreviewComponent={(props) =>
               PreviewMedia({ ...props, newReview, setNewReview: edit })
             }
-            accept={Object.values(MEDIA).flatMap((m) => m.types).join(",")}
+            accept={ACCEPT}
             maxFiles={PER_KIND * 3}
             inputContent={(_, extra) =>
-              extra.reject ? "Images (JPEG, PNG, WebP, GIF), MP4/WebM video or audio only" : "Add attachments"
+              extra.reject
+                ? "Images (JPEG, PNG, WebP, GIF), video (MP4, WebM, MOV) or audio (MP3, M4A, WAV, OGG, WebM) only"
+                : "Add attachments"
             }
             inputWithFilesContent={(_, extra) => (extra.reject ? "That file type isn't supported" : "Add files")}
             styles={{

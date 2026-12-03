@@ -53,16 +53,43 @@ export const reviewDocument = z.object({
   audios: z.array(media).max(5).default([]),
 });
 
-// Media accepted for upload, per kind: allowed MIME types and the size cap.
+// Media accepted for upload, per kind.
+//  - types: every MIME name we accept for the kind. Browsers and Pinata (which detects the type
+//    from the file's contents) don't always agree on names, e.g. WAV is "audio/wav" in Chrome but
+//    "audio/x-wav" to Pinata, and M4A is "audio/x-m4a" or "audio/mp4". Compared after
+//    normalizeMime() (lowercase, parameters like "; codecs=opus" removed).
+//  - signTypes: what a signed upload link allows. Pinata matches its detected type against these
+//    (wildcards stay within the family: "audio/*" rejects a video). Images stay explicit so SVG,
+//    which can carry scripts, is never accepted.
 export const MEDIA_RULES = {
-  images: { types: ["image/jpeg", "image/png", "image/webp", "image/gif"], maxBytes: 10 * 1024 * 1024 },
-  videos: { types: ["video/mp4", "video/webm"], maxBytes: 50 * 1024 * 1024 },
-  audios: { types: ["audio/mpeg", "audio/mp4", "audio/webm", "audio/ogg", "audio/wav"], maxBytes: 20 * 1024 * 1024 },
+  images: {
+    types: ["image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/webp", "image/gif"],
+    signTypes: ["image/jpeg", "image/png", "image/webp", "image/gif"],
+    maxBytes: 10 * 1024 * 1024,
+  },
+  videos: {
+    types: ["video/mp4", "video/webm", "video/quicktime"],
+    signTypes: ["video/*"],
+    maxBytes: 50 * 1024 * 1024,
+  },
+  audios: {
+    types: [
+      "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac",
+      "audio/webm", "audio/ogg", "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave",
+    ],
+    signTypes: ["audio/*"],
+    maxBytes: 20 * 1024 * 1024,
+  },
 };
 export const MEDIA_PER_KIND = 5;
 
-const kindOf = (mimeType) =>
-  Object.keys(MEDIA_RULES).find((kind) => MEDIA_RULES[kind].types.includes(mimeType)) ?? null;
+/** "Audio/OGG; codecs=opus" -> "audio/ogg" */
+export const normalizeMime = (mimeType) => String(mimeType ?? "").split(";")[0].trim().toLowerCase();
+
+const kindOf = (mimeType) => {
+  const mime = normalizeMime(mimeType);
+  return Object.keys(MEDIA_RULES).find((kind) => MEDIA_RULES[kind].types.includes(mime)) ?? null;
+};
 export { kindOf as mediaKindOf };
 
 // POST /review/uploads: the browser describes the files it wants to upload, and gets one
