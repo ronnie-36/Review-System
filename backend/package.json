@@ -12,9 +12,8 @@
     "test": "NODE_ENV=test node --test --test-reporter=spec"
   },
   "dependencies": {
-    "@project-serum/anchor": "^0.25.0",
+    "@anchor-lang/core": "^1.2.2",
     "axios": "^1.22.0",
-    "bn.js": "^5.2.1",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
@@ -33,5 +32,10 @@
   },
   "devDependencies": {
     "supertest": "^7.3.2"
+  },
+  "overrides": {
+    "toml": "^5.0.1",
+    "uuid": "^11.1.1",
+    "stream-json": "^3.9.0"
   }
 }

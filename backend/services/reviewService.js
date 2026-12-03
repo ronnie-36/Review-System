@@ -1,68 +1,42 @@
-import axios from "axios";
 import createError from "http-errors";
-import config from "../config/env.js";
-import { cid as cidSchema } from "../lib/validation.js";
+import { REVIEW_DOC_SCHEMA, reviewDocument } from "../lib/validation.js";
 import { userChainId } from "./chainId.js";
 import * as chain from "./chainService.js";
+import * as ipfs from "./ipfsService.js";
 import * as orgService from "./orgService.js";
 
-const ipfsUrl = (cid) => config.IPFS_URL + cid;
+const toMedia = (items) => items.map((m) => ({ url: ipfs.gatewayUrl(m.cid), caption: m.caption }));
 
-/** Fetches a small text object (review text or caption) from the IPFS gateway. */
-async function fetchText(cid) {
-  // On-chain data was validated when written; re-check so we never build arbitrary URLs.
-  if (!cidSchema.safeParse(cid).success) return null;
-  try {
-    const { data } = await axios.get(ipfsUrl(cid), {
-      timeout: 8_000,
-      maxContentLength: 64 * 1024,
-      responseType: "text",
-      transformResponse: (d) => d,
-    });
-    return data;
-  } catch {
-    return null;
-  }
-}
-
-const resolveMedia = (items) =>
-  Promise.all(
-    items.map(async (m) => ({ url: ipfsUrl(m.mediaref), caption: (await fetchText(m.caption)) ?? "" }))
-  );
-
-/** Turns an on-chain review account into the JSON shape the frontend renders. */
+/** Turns an on-chain review account (+ its IPFS document) into the JSON the frontend renders. */
 async function present({ address, data }) {
-  const [text, images, videos, audios] = await Promise.all([
-    fetchText(data.text),
-    resolveMedia(data.images),
-    resolveMedia(data.videos),
-    resolveMedia(data.audios),
-  ]);
+  const parsed = reviewDocument.safeParse(await ipfs.fetchJson(data.contentCid));
+  const doc = parsed.success ? parsed.data : null;
   return {
     reviewID: address, // the review's on-chain account address
     rating: data.rating,
-    time: data.time,
-    text: text ?? "",
-    contentUnavailable: text === null,
-    images,
-    videos,
-    audios,
+    time: new Date(Number(data.createdAt.toString()) * 1000).toISOString(),
+    text: doc?.text ?? "",
+    contentUnavailable: doc === null,
+    images: toMedia(doc?.images ?? []),
+    videos: toMedia(doc?.videos ?? []),
+    audios: toMedia(doc?.audios ?? []),
   };
 }
 
+/** `input` is validated by lib/validation.js#newReview. Returns the review's on-chain address. */
 export async function addReview(input, userId) {
   const org = await orgService.findById(input.org);
   if (!org) throw createError(404, "Organization not found");
 
-  const content = {
+  const document = {
+    schema: REVIEW_DOC_SCHEMA,
     text: input.text,
-    rating: input.rating,
-    time: new Date().toISOString(),
     images: input.images,
     videos: input.videos,
     audios: input.audios,
   };
-  const address = await chain.createReview(org.chainID, userChainId(userId), content);
+  const contentCid = await ipfs.pinJson(document, `review-${org.orgID}`);
+  const address = await chain.createReview(org.chainID, userChainId(userId), input.rating, contentCid);
   return address.toBase58();
 }
 
@@ -75,8 +49,13 @@ export async function getOrgReviews(orgId) {
 
 export async function getUserReviews(userId) {
   const reviews = await chain.fetchUserReviews(userChainId(userId));
-  const orgs = await orgService.findByChainIds([...new Set(reviews.map((r) => r.data.organization))]);
+  const orgs = await orgService.findByChainAddresses([
+    ...new Set(reviews.map((r) => r.data.organization.toBase58())),
+  ]);
   return Promise.all(
-    reviews.map(async (r) => ({ ...(orgs.get(r.data.organization) ?? {}), ...(await present(r)) }))
+    reviews.map(async (r) => ({
+      ...(orgs.get(r.data.organization.toBase58()) ?? {}),
+      ...(await present(r)),
+    }))
   );
 }

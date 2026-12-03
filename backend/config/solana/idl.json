@@ -1,152 +1,582 @@
 {
-  "version": "0.1.0",
-  "name": "reviewsystem",
+  "address": "9uhrARiH4dD8xjqhZKMLBtppcrqNvQ5Qgv1VdUoda7Fy",
+  "metadata": {
+    "name": "starstone",
+    "version": "1.0.0",
+    "spec": "0.1.0",
+    "description": "Starstone: tamper-evident reviews on Solana"
+  },
   "instructions": [
     {
-      "name": "createOrganization",
+      "name": "create_organization",
+      "discriminator": [
+        60,
+        173,
+        177,
+        39,
+        122,
+        23,
+        68,
+        185
+      ],
       "accounts": [
         {
-          "name": "orgAccount",
-          "isMut": true,
-          "isSigner": false
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
         },
         {
-          "name": "user",
-          "isMut": true,
-          "isSigner": true
+          "name": "organization",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  103,
+                  97,
+                  110,
+                  105,
+                  122,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "org_id"
+              }
+            ]
+          }
         },
         {
-          "name": "systemProgram",
-          "isMut": false,
-          "isSigner": false
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
         }
       ],
       "args": [
         {
-          "name": "organizationId",
+          "name": "org_id",
           "type": "string"
         }
       ]
     },
     {
-      "name": "createUser",
+      "name": "create_review",
+      "discriminator": [
+        69,
+        237,
+        87,
+        43,
+        238,
+        125,
+        40,
+        1
+      ],
       "accounts": [
         {
-          "name": "userAccount",
-          "isMut": true,
-          "isSigner": false
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "organization",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  103,
+                  97,
+                  110,
+                  105,
+                  122,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "org_id"
+              }
+            ]
+          }
         },
         {
           "name": "user",
-          "isMut": true,
-          "isSigner": true
-        },
-        {
-          "name": "systemProgram",
-          "isMut": false,
-          "isSigner": false
-        }
-      ],
-      "args": [
-        {
-          "name": "userId",
-          "type": "string"
-        }
-      ]
-    },
-    {
-      "name": "createReview",
-      "accounts": [
-        {
-          "name": "orgAccount",
-          "isMut": true,
-          "isSigner": false
-        },
-        {
-          "name": "userAccount",
-          "isMut": true,
-          "isSigner": false
-        },
-        {
-          "name": "reviewAccount",
-          "isMut": true,
-          "isSigner": false
-        },
-        {
-          "name": "userReviewAccount",
-          "isMut": true,
-          "isSigner": false
-        },
-        {
-          "name": "user",
-          "isMut": true,
-          "isSigner": true
-        },
-        {
-          "name": "systemProgram",
-          "isMut": false,
-          "isSigner": false
-        }
-      ],
-      "args": [
-        {
-          "name": "organizationId",
-          "type": "string"
-        },
-        {
-          "name": "userId",
-          "type": "string"
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  115,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "user_id"
+              }
+            ]
+          }
         },
         {
           "name": "review",
-          "type": {
-            "defined": "NewReview"
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  118,
+                  105,
+                  101,
+                  119
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "organization"
+              },
+              {
+                "kind": "account",
+                "path": "organization.review_count",
+                "account": "Organization"
+              }
+            ]
           }
+        },
+        {
+          "name": "user_review",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  115,
+                  101,
+                  114,
+                  95,
+                  114,
+                  101,
+                  118,
+                  105,
+                  101,
+                  119
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "user"
+              },
+              {
+                "kind": "account",
+                "path": "user.review_count",
+                "account": "User"
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "org_id",
+          "type": "string"
+        },
+        {
+          "name": "user_id",
+          "type": "string"
+        },
+        {
+          "name": "rating",
+          "type": "u8"
+        },
+        {
+          "name": "content_cid",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "create_user",
+      "discriminator": [
+        108,
+        227,
+        130,
+        130,
+        252,
+        109,
+        75,
+        218
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "user",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  115,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "user_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "user_id",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "initialize",
+      "docs": [
+        "One-time setup: records who may write. Callable only by the program's upgrade authority."
+      ],
+      "discriminator": [
+        175,
+        175,
+        109,
+        31,
+        13,
+        152,
+        155,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "program",
+          "address": "9uhrARiH4dD8xjqhZKMLBtppcrqNvQ5Qgv1VdUoda7Fy"
+        },
+        {
+          "name": "program_data"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "admin",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "set_admin",
+      "docs": [
+        "Hands the admin role to a new key (for example, when rotating the backend wallet)."
+      ],
+      "discriminator": [
+        251,
+        163,
+        0,
+        52,
+        91,
+        194,
+        187,
+        92
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "new_admin",
+          "type": "pubkey"
         }
       ]
     }
   ],
   "accounts": [
     {
+      "name": "Config",
+      "discriminator": [
+        155,
+        12,
+        170,
+        224,
+        30,
+        250,
+        204,
+        130
+      ]
+    },
+    {
+      "name": "Organization",
+      "discriminator": [
+        145,
+        38,
+        152,
+        251,
+        91,
+        57,
+        118,
+        160
+      ]
+    },
+    {
+      "name": "Review",
+      "discriminator": [
+        124,
+        63,
+        203,
+        215,
+        226,
+        30,
+        222,
+        15
+      ]
+    },
+    {
+      "name": "User",
+      "discriminator": [
+        159,
+        117,
+        95,
+        227,
+        239,
+        151,
+        58,
+        236
+      ]
+    },
+    {
+      "name": "UserReview",
+      "discriminator": [
+        4,
+        79,
+        234,
+        154,
+        205,
+        89,
+        4,
+        35
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "ReviewCreated",
+      "discriminator": [
+        178,
+        85,
+        104,
+        160,
+        165,
+        57,
+        215,
+        45
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "Unauthorized",
+      "msg": "Only the Starstone admin can do this"
+    },
+    {
+      "code": 6001,
+      "name": "InvalidRating",
+      "msg": "Rating must be between 1 and 5"
+    },
+    {
+      "code": 6002,
+      "name": "InvalidContent",
+      "msg": "Review content must be a valid IPFS CID of at most 64 characters"
+    },
+    {
+      "code": 6003,
+      "name": "InvalidId",
+      "msg": "Ids must be 1-32 characters"
+    },
+    {
+      "code": 6004,
+      "name": "Overflow",
+      "msg": "Review counter overflow"
+    }
+  ],
+  "types": [
+    {
+      "name": "Config",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
       "name": "Organization",
       "type": {
         "kind": "struct",
         "fields": [
           {
-            "name": "reviewCount",
+            "name": "review_count",
             "type": "u64"
-          },
-          {
-            "name": "bump",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "User",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "reviewCount",
-            "type": "u64"
-          },
-          {
-            "name": "bump",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "UserReview",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "review",
-            "type": "publicKey"
           },
           {
             "name": "bump",
@@ -161,48 +591,109 @@
         "kind": "struct",
         "fields": [
           {
-            "name": "text",
+            "name": "organization",
+            "docs": [
+              "The organization account this review is about."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "user",
+            "docs": [
+              "The (pseudonymous) user account that wrote it."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "rating",
+            "docs": [
+              "1-5 stars."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "content_cid",
+            "docs": [
+              "IPFS CID of the review document (text, media, captions)."
+            ],
             "type": "string"
+          },
+          {
+            "name": "created_at",
+            "docs": [
+              "Cluster time when the review was written; not supplied by the client."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "org_index",
+            "docs": [
+              "Position in the organization's review list (also part of this account's address)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ReviewCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "review",
+            "type": "pubkey"
+          },
+          {
+            "name": "organization",
+            "type": "pubkey"
+          },
+          {
+            "name": "user",
+            "type": "pubkey"
           },
           {
             "name": "rating",
             "type": "u8"
           },
           {
-            "name": "time",
-            "type": "string"
+            "name": "created_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "User",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "review_count",
+            "type": "u64"
           },
           {
-            "name": "images",
-            "type": {
-              "vec": {
-                "defined": "MultimediaStruct"
-              }
-            }
-          },
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "UserReview",
+      "docs": [
+        "Index entry so a user's reviews can be listed: user_review/<user>/<n> -> review address."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
           {
-            "name": "videos",
-            "type": {
-              "vec": {
-                "defined": "MultimediaStruct"
-              }
-            }
-          },
-          {
-            "name": "audios",
-            "type": {
-              "vec": {
-                "defined": "MultimediaStruct"
-              }
-            }
-          },
-          {
-            "name": "organization",
-            "type": "string"
-          },
-          {
-            "name": "user",
-            "type": "string"
+            "name": "review",
+            "type": "pubkey"
           },
           {
             "name": "bump",
@@ -211,97 +702,5 @@
         ]
       }
     }
-  ],
-  "types": [
-    {
-      "name": "MultimediaStruct",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "mediaref",
-            "type": "string"
-          },
-          {
-            "name": "caption",
-            "type": "string"
-          }
-        ]
-      }
-    },
-    {
-      "name": "NewReview",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "text",
-            "type": "string"
-          },
-          {
-            "name": "rating",
-            "type": "u8"
-          },
-          {
-            "name": "time",
-            "type": "string"
-          },
-          {
-            "name": "images",
-            "type": {
-              "vec": {
-                "defined": "MultimediaStruct"
-              }
-            }
-          },
-          {
-            "name": "videos",
-            "type": {
-              "vec": {
-                "defined": "MultimediaStruct"
-              }
-            }
-          },
-          {
-            "name": "audios",
-            "type": {
-              "vec": {
-                "defined": "MultimediaStruct"
-              }
-            }
-          }
-        ]
-      }
-    }
-  ],
-  "errors": [
-    {
-      "code": 6000,
-      "name": "MaxImageLimitReached",
-      "msg": "Maximum 5 images can be attached"
-    },
-    {
-      "code": 6001,
-      "name": "MaxVideoLimitReached",
-      "msg": "Maximum 5 videos can be attached"
-    },
-    {
-      "code": 6002,
-      "name": "MaxAudioLimitReached",
-      "msg": "Maximum 5 audios can be attached"
-    },
-    {
-      "code": 6003,
-      "name": "MaxOrganizationReviewLimitReached",
-      "msg": "Maximum Review Limit Reached for organization"
-    },
-    {
-      "code": 6004,
-      "name": "MaxUserReviewLimitReached",
-      "msg": "Maximum Review Limit Reached for user"
-    }
-  ],
-  "metadata": {
-    "address": "Cfzj3oJn8E5vdmEThrb1s8c7M5FE6m9fRnNky8i98TZb"
-  }
+  ]
 }

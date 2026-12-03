@@ -1,112 +1,115 @@
-// All Solana program access lives here.
-import createError from "http-errors";
-import { getProgram, PublicKey, SystemProgram } from "../config/solana/main.js";
+// All Solana program access lives here (program: programs/starstone).
+import { getProgram, PROGRAM_ID, PublicKey } from "../config/solana/main.js";
 
-// The deployed program derives review PDAs from `review_count as u8`, so indexes wrap after 256
-// and the 257th review would collide with the first. Until the program is redeployed with a
-// wider seed, refuse cleanly instead of sending a transaction that is guaranteed to fail.
-export const MAX_REVIEWS_PER_ACCOUNT = 256;
+const pda = (seeds) => PublicKey.findProgramAddressSync(seeds, PROGRAM_ID)[0];
+const u64le = (n) => {
+  const buf = Buffer.alloc(8);
+  buf.writeBigUInt64LE(BigInt(n));
+  return buf;
+};
 
-const pda = (seeds) => PublicKey.findProgramAddressSync(seeds, getProgram().programId)[0];
-
+export const configPda = () => pda([Buffer.from("config")]);
 export const orgPda = (orgChainId) => pda([Buffer.from("organization"), Buffer.from(orgChainId)]);
 export const userPda = (userChainId) => pda([Buffer.from("user"), Buffer.from(userChainId)]);
 export const reviewPda = (orgAccount, index) =>
-  pda([Buffer.from("review"), orgAccount.toBuffer(), Buffer.from([index])]);
+  pda([Buffer.from("review"), orgAccount.toBuffer(), u64le(index)]);
 export const userReviewPda = (userAccount, index) =>
-  pda([Buffer.from("user_review"), userAccount.toBuffer(), Buffer.from([index])]);
+  pda([Buffer.from("user_review"), userAccount.toBuffer(), u64le(index)]);
 
-const signer = () => getProgram().provider.wallet.publicKey;
+const admin = () => getProgram().provider.wallet.publicKey;
 
-export async function fetchOrg(orgChainId) {
-  return getProgram().account.organization.fetchNullable(orgPda(orgChainId));
-}
+export const fetchOrg = (orgChainId) => getProgram().account.organization.fetchNullable(orgPda(orgChainId));
+export const fetchUser = (userChainId) => getProgram().account.user.fetchNullable(userPda(userChainId));
 
-export async function fetchUser(userChainId) {
-  return getProgram().account.user.fetchNullable(userPda(userChainId));
-}
-
-/** Creates the org's on-chain account if it doesn't exist yet. Returns the account data. */
+/** Creates the org's on-chain account if it doesn't exist yet. */
 export async function ensureOrg(orgChainId) {
-  const existing = await fetchOrg(orgChainId);
-  if (existing) return existing;
-  await getProgram().methods
-    .createOrganization(orgChainId)
-    .accounts({ orgAccount: orgPda(orgChainId), user: signer(), systemProgram: SystemProgram.programId })
+  if (await fetchOrg(orgChainId)) return;
+  await getProgram()
+    .methods.createOrganization(orgChainId)
+    .accountsPartial({ config: configPda(), organization: orgPda(orgChainId), admin: admin() })
     .rpc();
-  return fetchOrg(orgChainId);
 }
 
-/** Creates the user's on-chain account if it doesn't exist yet. Returns the account data. */
+/** Creates the user's on-chain account if it doesn't exist yet. */
 export async function ensureUser(userChainId) {
-  const existing = await fetchUser(userChainId);
-  if (existing) return existing;
-  await getProgram().methods
-    .createUser(userChainId)
-    .accounts({ userAccount: userPda(userChainId), user: signer(), systemProgram: SystemProgram.programId })
+  if (await fetchUser(userChainId)) return;
+  await getProgram()
+    .methods.createUser(userChainId)
+    .accountsPartial({ config: configPda(), user: userPda(userChainId), admin: admin() })
     .rpc();
-  return fetchUser(userChainId);
 }
 
-const isAccountInUse = (err) => /already in use/i.test(String(err?.message ?? "") + (err?.logs ?? []).join(" "));
+const accountExists = async (address) =>
+  (await getProgram().provider.connection.getAccountInfo(address, "confirmed")) !== null;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Writes a review. `content` = { text, rating, time, images, videos, audios } with IPFS CIDs.
- * Retries when another review for the same org/user landed first and took the next index.
+ * Writes a review (rating + IPFS CID of its content document). Creates the org/user accounts on
+ * first use. Returns the review account's address.
+ *
+ * Review addresses are derived from the org's and user's current review counts, so two writes
+ * racing for the same org/user target the same slot and one fails. When a write fails, we check
+ * whether the slot we aimed for is now taken; if so we re-read the counters and retry. (We don't
+ * inspect the error itself: @anchor-lang/core 1.2.2 builds SendTransactionError with an outdated
+ * signature, so failed sends surface as "Unknown action 'undefined'" with no logs.)
  */
-export async function createReview(orgChainId, userChainId, content, attempts = 3) {
-  const orgAccount = orgPda(orgChainId);
-  const userAccount = userPda(userChainId);
+export async function createReview(orgChainId, userChainId, rating, contentCid, attempts = 4) {
+  await Promise.all([ensureOrg(orgChainId), ensureUser(userChainId)]);
+  const organization = orgPda(orgChainId);
+  const user = userPda(userChainId);
 
   for (let attempt = 1; ; attempt++) {
-    const [org, user] = await Promise.all([ensureOrg(orgChainId), ensureUser(userChainId)]);
-    const orgIndex = org.reviewCount.toNumber();
-    const userIndex = user.reviewCount.toNumber();
-    if (orgIndex >= MAX_REVIEWS_PER_ACCOUNT || userIndex >= MAX_REVIEWS_PER_ACCOUNT) {
-      throw createError(409, "This organization has reached its review limit for now.");
-    }
-    const review = reviewPda(orgAccount, orgIndex);
+    const [org, usr] = await Promise.all([fetchOrg(orgChainId), fetchUser(userChainId)]);
+    const review = reviewPda(organization, org.reviewCount.toString());
+    const userReview = userReviewPda(user, usr.reviewCount.toString());
     try {
-      await getProgram().methods
-        .createReview(orgChainId, userChainId, content)
-        .accounts({
-          orgAccount,
-          userAccount,
-          reviewAccount: review,
-          userReviewAccount: userReviewPda(userAccount, userIndex),
-          user: signer(),
-          systemProgram: SystemProgram.programId,
-        })
+      await getProgram()
+        .methods.createReview(orgChainId, userChainId, rating, contentCid)
+        .accountsPartial({ config: configPda(), organization, user, review, userReview, admin: admin() })
         .rpc();
       return review;
     } catch (err) {
-      if (attempt < attempts && isAccountInUse(err)) continue;
+      const lostRace = (await accountExists(review)) || (await accountExists(userReview));
+      if (attempt < attempts && lostRace) {
+        await sleep(100 + Math.random() * 300 * attempt); // spread out competing retries
+        continue;
+      }
       throw err;
     }
   }
 }
 
-const range = (n) => [...Array(Math.min(n, MAX_REVIEWS_PER_ACCOUNT)).keys()];
+const indexes = (count) => [...Array(Number(count)).keys()];
 
-/** Returns [{ address, data }] for every review of an org (empty if the org has none on-chain). */
+/** Every review of an org, newest first: [{ address, data }]. Empty if it has none on-chain. */
 export async function fetchOrgReviews(orgChainId) {
   const org = await fetchOrg(orgChainId);
   if (!org) return [];
-  const orgAccount = orgPda(orgChainId);
-  const addresses = range(org.reviewCount.toNumber()).map((i) => reviewPda(orgAccount, i));
-  return withAddresses(addresses, await getProgram().account.review.fetchMultiple(addresses));
+  const organization = orgPda(orgChainId);
+  const addresses = indexes(org.reviewCount.toString()).map((i) => reviewPda(organization, i));
+  return withAddresses(addresses, await fetchMany("review", addresses)).reverse();
 }
 
-/** Returns [{ address, data }] for every review written by a user. */
+/** Every review written by a user, newest first: [{ address, data }]. */
 export async function fetchUserReviews(userChainId) {
-  const user = await fetchUser(userChainId);
-  if (!user) return [];
-  const userAccount = userPda(userChainId);
-  const pointers = await getProgram().account.userReview.fetchMultiple(
-    range(user.reviewCount.toNumber()).map((i) => userReviewPda(userAccount, i))
+  const usr = await fetchUser(userChainId);
+  if (!usr) return [];
+  const user = userPda(userChainId);
+  const pointers = await fetchMany(
+    "userReview",
+    indexes(usr.reviewCount.toString()).map((i) => userReviewPda(user, i))
   );
   const addresses = pointers.filter(Boolean).map((p) => p.review);
-  return withAddresses(addresses, await getProgram().account.review.fetchMultiple(addresses));
+  return withAddresses(addresses, await fetchMany("review", addresses)).reverse();
+}
+
+// getMultipleAccounts accepts at most 100 addresses per call.
+async function fetchMany(accountName, addresses) {
+  const client = getProgram().account[accountName];
+  const chunks = [];
+  for (let i = 0; i < addresses.length; i += 100) chunks.push(addresses.slice(i, i + 100));
+  return (await Promise.all(chunks.map((c) => client.fetchMultiple(c)))).flat();
 }
 
 const withAddresses = (addresses, accounts) =>

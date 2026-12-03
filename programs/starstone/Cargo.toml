@@ -1,0 +1,36 @@
+[package]
+name = "starstone"
+version = "1.0.0"
+description = "Starstone: tamper-evident reviews on Solana"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "starstone"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build"]
+# Enables the LiteSVM integration tests (they load the built .so from target/deploy).
+test-sbf = []
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+
+[dependencies]
+anchor-lang = "1.2.2"
+
+[dev-dependencies]
+# Versions aligned with what litesvm 0.18.3 itself depends on.
+litesvm = "0.18.3"
+solana-keypair = "3.1.2"
+solana-signer = "3.0.1"
+solana-message = "4.2.4"
+solana-transaction = "4.1.5"
+solana-account = "4.3.0"
+solana-transaction-error = "3.4.0"
+solana-instruction-error = "2.5.0"
