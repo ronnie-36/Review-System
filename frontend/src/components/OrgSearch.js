@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 import "./css/OrgSearch.css";
 import initMap from "./js/OrgSearch";
 import { Loader } from "@googlemaps/js-api-loader";
@@ -12,6 +12,7 @@ function OrgSearch({ org, setOrg }) {
   const [map, setMap] = useState(null);
   const [orgLoading, setOrgLoading] = useState(false);
   const [marker, setMarker] = useState(null);
+  const searchNearRef = useRef(null);
 
   const loader = useMemo(
     () =>
@@ -38,33 +39,27 @@ function OrgSearch({ org, setOrg }) {
           return map;
         });
         setMarker((marker) => {
-          marker.setPosition(
-            {
-              lat: pos.coords.latitude,
-              lng: pos.coords.longitude,
-            },
-            map
-          );
+          marker.setPosition({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+          return marker;
         });
+        searchNearRef.current?.({ lat: pos.coords.latitude, lng: pos.coords.longitude });
       });
     }
 
     if (!map) {
       (async () => {
-        let tempMap = await loader
+        const tempMap = await loader
           .load()
-          .then((google) => {
-            return initMap(google, setPlaceID);
-          })
+          .then((google) => initMap(google, setPlaceID))
           .catch((err) => {
+            console.error(err);
             toast.warn("Unable to load map");
+            return null;
           });
-        if (tempMap.map) {
-          setMap(tempMap.map);
-        }
-        if (tempMap.mainMarker) {
-          setMarker(tempMap.mainMarker);
-        }
+        if (!tempMap) return;
+        searchNearRef.current = tempMap.searchNear;
+        setMap(tempMap.map);
+        setMarker(tempMap.mainMarker);
       })();
     }
   }, [loader, map, marker]);
@@ -92,14 +87,6 @@ function OrgSearch({ org, setOrg }) {
 
   return (
     <div className="mapContainer">
-      <div style={{ display: "none" }}>
-        <input
-          id="pac-input"
-          className="controls"
-          type="text"
-          placeholder="Enter an Organization"
-        />
-      </div>
       {map === null && (
         <div>
           <Spinner>Loading...</Spinner>
