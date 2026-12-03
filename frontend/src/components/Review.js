@@ -9,6 +9,19 @@ import ModalImage from "./ModalImage";
 import ModalVideo from "./ModalVideo";
 import "./css/Review.css";
 import { parseTime } from "./js/utils";
+import useFallbackUrl from "./js/useFallbackUrl";
+
+function AudioItem({ audio }) {
+  const [src, onError] = useFallbackUrl(audio);
+  return (
+    <div className="mw-100 p-1 d-flex flex-column justify-content-center" style={{ height: "9rem" }}>
+      <audio className="mw-100" controls key={src}>
+        <source src={src} onError={onError} />
+      </audio>
+      <p style={{ textAlign: "center" }}>{audio.caption}</p>
+    </div>
+  );
+}
 
 function Review({ review }) {
   const path = useState(window.location.pathname);
@@ -55,7 +68,13 @@ function Review({ review }) {
         starDimension="1rem"
       />
       <div>{parseTime(review.time)}</div>
-      <div className="">{review.text}</div>
+      {review.contentUnavailable ? (
+        <div className="text-muted fst-italic">
+          This review's text couldn't be loaded or verified right now. Its rating is recorded on-chain.
+        </div>
+      ) : (
+        <div style={{ whiteSpace: "pre-wrap" }}>{review.text}</div>
+      )}
 
       {index !== null &&
         review.images.length + review.videos.length + review.audios.length !==
@@ -92,27 +111,9 @@ function Review({ review }) {
                   review.images.length +
                     review.videos.length +
                     review.audios.length && (
-                  <div
-                    className="mw-100 p-1 d-flex flex-column justify-content-center"
-                    style={{ height: "9rem" }}
-                  >
-                    <audio className="mw-100" controls>
-                      <source
-                        src={
-                          review.audios[
-                            index - review.images.length - review.videos.length
-                          ].url
-                        }
-                      />
-                    </audio>
-                    <p style={{ textAlign: "center" }}>
-                      {
-                        review.audios[
-                          index - review.images.length - review.videos.length
-                        ].caption
-                      }
-                    </p>
-                  </div>
+                  <AudioItem
+                    audio={review.audios[index - review.images.length - review.videos.length]}
+                  />
                 )
               )}
               {review.images.length +

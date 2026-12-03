@@ -1,92 +1,80 @@
-import { create } from "ipfs-http-client";
+const API = process.env.REACT_APP_BACKEND_URL;
 
-export const fetchReviewsByUser = async () => {
-  const url = process.env.REACT_APP_BACKEND_URL + "review/byuser/";
-
-  const options = {
-    method: "GET",
-    credentials: "include",
-  };
-  let returnValue;
-  await fetch(url, options)
-    .then((response) => response.json())
-    .then((response) => {
-      returnValue = { status: "success", reviews: response };
-    })
-    .catch((err) => {
-      returnValue = { status: "error", ...err };
-      console.log(err);
-    });
-  return returnValue;
-};
-
-export const fetchReviewsByOrg = async (orgID) => {
-  const url = process.env.REACT_APP_BACKEND_URL + "review/byorg/" + orgID;
-
-  const options = {
-    method: "GET",
-    credentials: "include",
-  };
-  let returnValue;
-  await fetch(url, options)
-    .then((response) => response.json())
-    .then((response) => {
-      returnValue = { status: "success", reviews: response };
-    })
-    .catch((err) => {
-      returnValue = { status: "error", ...err };
-      console.log(err);
-    });
-  return returnValue;
-};
-
-export const getIPFSclient = async () => {
-  const projectId = process.env.REACT_APP_PROJECT_ID;
-  const projectSecret = process.env.REACT_APP_API_KEY_SECRET;
-  const authorization = "Basic " + btoa(projectId + ":" + projectSecret);
-
-  let ipfs;
+// Reads the backend's JSON error message, falling back to a generic one.
+const errorMessage = async (response, fallback) => {
   try {
-    ipfs = create({
-      url: "https://ipfs.infura.io:5001/api/v0",
-      headers: {
-        authorization,
-      },
-    });
-  } catch (error) {
-    console.error("IPFS error ", error);
-    ipfs = undefined;
+    const body = await response.json();
+    return body?.message || fallback;
+  } catch {
+    return fallback;
   }
-  return ipfs;
 };
 
-export const postReview = async (review) => {
-  const url = process.env.REACT_APP_BACKEND_URL + "review/add";
-  console.log(review);
-  const data = review;
+const fetchReviews = async (path) => {
+  try {
+    const response = await fetch(API + path, { method: "GET", credentials: "include" });
+    if (!response.ok) {
+      return { status: "error", message: await errorMessage(response, "Unable to fetch reviews") };
+    }
+    return { status: "success", reviews: await response.json() };
+  } catch {
+    return { status: "error", message: "Unable to reach the server" };
+  }
+};
 
-  const options = {
+export const fetchReviewsByUser = () => fetchReviews("review/byuser");
+export const fetchReviewsByOrg = (orgID) => fetchReviews("review/byorg/" + encodeURIComponent(orgID));
+
+/**
+ * Uploads files straight to IPFS storage. The backend hands out one short-lived upload link per
+ * file; each file is POSTed to its link and comes back with a CID. Returns the CIDs in order.
+ */
+export const uploadMedia = async (files) => {
+  if (files.length === 0) return [];
+  const response = await fetch(API + "review/uploads", {
     method: "POST",
     credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(data),
-  };
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ files: files.map((f) => ({ mimeType: f.type, size: f.size })) }),
+  });
+  if (!response.ok) throw new Error(await errorMessage(response, "Unable to prepare the upload"));
+  const { uploads } = await response.json();
 
-  let returnValue;
-
-  await fetch(url, options)
-    .then((response) => response.json())
-    .then((response) => {
-      if (response === "added") {
-        returnValue = { status: "success", message: "added" };
-      } else {
-        returnValue = { status: "error", message: "not added" };
-      }
+  return Promise.all(
+    files.map(async (file, i) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      const res = await fetch(uploads[i].url, { method: "POST", body: form });
+      if (!res.ok) throw new Error(`Unable to upload ${file.name}`);
+      const { data } = await res.json();
+      return data.cid;
     })
-    .catch((err) => {
-      returnValue = { status: "error", ...err };
+  );
+};
+
+/** A random key per submission, so a retried POST can't create the review twice. */
+export const newIdempotencyKey = () =>
+  window.crypto.randomUUID
+    ? window.crypto.randomUUID().replaceAll("-", "")
+    : Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+/**
+ * Posts a review: { org, rating, text, images/videos/audios: [{ cid, caption }] }.
+ * Returns { status: "success", reviewID } or { status: "error", message }.
+ */
+export const postReview = async (review, idempotencyKey) => {
+  try {
+    const response = await fetch(API + "review/add", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(review),
     });
-  return returnValue;
+    if (!response.ok) {
+      return { status: "error", message: await errorMessage(response, "Unable to add the review") };
+    }
+    return await response.json();
+  } catch {
+    return { status: "error", message: "Unable to reach the server. Please try again." };
+  }
 };
