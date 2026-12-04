@@ -6,3 +6,4 @@
 !.env.example
 .DS_Store
 npm-debug.log*
+/public/flags

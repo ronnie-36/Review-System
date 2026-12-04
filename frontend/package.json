@@ -7,8 +7,13 @@
     "node": ">=22"
   },
   "scripts": {
+    "predev": "node scripts/copy-flags.js",
     "dev": "vite",
+    "predev:lan": "node scripts/copy-flags.js",
+    "dev:lan": "vite --host",
+    "prestart": "node scripts/copy-flags.js",
     "start": "vite",
+    "prebuild": "node scripts/copy-flags.js",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run"

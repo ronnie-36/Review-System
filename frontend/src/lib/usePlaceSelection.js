@@ -4,9 +4,9 @@ import { toast } from "react-toastify";
 import { orgs } from "./api.js";
 
 /**
- * What happens when someone picks a place on the map: places we know open their page; others are
+ * What happens when someone picks a place on the map: places we know open their panel; others are
  * looked up (and created, for signed-in users). If nobody has looked a place up yet and the person
- * isn't signed in, `selected.unknown` is true so the page can invite them to be the first.
+ * isn't signed in, the home panel shows it with an invitation to be the first (`unknown: true`).
  */
 export function usePlaceSelection() {
   const navigate = useNavigate();
@@ -15,13 +15,21 @@ export function usePlaceSelection() {
 
   const select = useCallback(
     async (place) => {
-      if (place.orgID) return navigate(`/place/${place.orgID}`);
+      if (place.orgID) {
+        setSelected(null);
+        return navigate(`/place/${place.orgID}`);
+      }
       setSelected({ ...place, unknown: false });
       setBusy(true);
       try {
         const org = await orgs.byPlaceId(place.placeId);
-        if (org) navigate(`/place/${org.orgID}`);
-        else setSelected({ ...place, unknown: true });
+        if (org) {
+          setSelected(null);
+          navigate(`/place/${org.orgID}`);
+        } else {
+          setSelected({ ...place, unknown: true });
+          navigate("/");
+        }
       } catch (err) {
         toast.error(err.message);
       } finally {
@@ -31,7 +39,7 @@ export function usePlaceSelection() {
     [navigate]
   );
 
-  return { selected, busy, select, clear: () => setSelected(null) };
+  return { selected, busy, select, clear: useCallback(() => setSelected(null), []) };
 }
 
 /** Sets the browser tab title. */

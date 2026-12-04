@@ -1,5 +1,5 @@
 // Backend API. All requests send the httpOnly session cookie (credentials: "include").
-const BASE = (import.meta.env.VITE_BACKEND_URL || "http://localhost:5000/").replace(/\/?$/, "/");
+const BASE = (import.meta.env.VITE_BACKEND_URL || "/api/").replace(/\/?$/, "/");
 
 export const backendUrl = (path) => BASE + path;
 

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useOutletContext, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
-import MapPanel from "../components/MapPanel.jsx";
 import ReviewCard from "../components/ReviewCard.jsx";
 import TopBar from "../components/TopBar.jsx";
 import Spinner, { LoadingPage } from "../components/Spinner.jsx";
@@ -11,7 +10,7 @@ import { orgs, reviews as reviewsApi } from "../lib/api.js";
 import { formatDate, formatRating, reviewCountLabel } from "../lib/format.js";
 import { groupReviews } from "../lib/reviews.js";
 import { useAuth } from "../lib/session.jsx";
-import { usePlaceSelection, useTitle } from "../lib/usePlaceSelection.js";
+import { useTitle } from "../lib/usePlaceSelection.js";
 import NotFound from "./NotFound.jsx";
 
 const isWebUrl = (url) => /^https?:\/\//i.test(url ?? "");
@@ -43,7 +42,9 @@ function ReviewAction({ orgId, eligibility }) {
       <div className="rating-cta">
         <button type="button" className="btn btn-bright btn-lg" disabled>Update your review</button>
         <span className="note">
-          You reviewed this place on {formatDate(eligibility.current.time)}. You can post an updated review from {formatDate(eligibility.nextAllowedAt)}.
+          You reviewed this on {formatDate(eligibility.current.time)}.
+          <br />
+          You can update it from {formatDate(eligibility.nextAllowedAt)}.
         </span>
       </div>
     );
@@ -62,7 +63,7 @@ function ReviewAction({ orgId, eligibility }) {
 export default function Place() {
   const { id } = useParams();
   const { signedIn } = useAuth();
-  const { select } = usePlaceSelection();
+  const { setFocus } = useOutletContext();
   const [org, setOrg] = useState(undefined); // undefined = loading, null = not found
   const [list, setList] = useState(null);
   const [nextBefore, setNextBefore] = useState(null);
@@ -109,10 +110,11 @@ export default function Place() {
   }, [id, signedIn]);
 
   const grouped = useMemo(() => (list ? groupReviews(list) : []), [list]);
-  const center = useMemo(
-    () => (org?.loc_lat != null ? { lat: Number(org.loc_lat), lng: Number(org.loc_long) } : undefined),
-    [org?.loc_lat, org?.loc_long]
-  );
+  // Point the map at this place.
+  useEffect(() => {
+    if (org?.loc_lat == null) return;
+    setFocus({ center: { lat: Number(org.loc_lat), lng: Number(org.loc_long) }, zoom: 16, orgId: org.orgID });
+  }, [org?.orgID, org?.loc_lat, org?.loc_long, setFocus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function loadMore() {
     setLoadingMore(true);
@@ -127,13 +129,12 @@ export default function Place() {
     }
   }
 
-  if (org === null) return <NotFound message="We couldn't find that place. It may have been typed wrong." />;
+  if (org === null) return <NotFound inPanel message="We couldn't find that place. The link may be wrong." />;
   if (org === undefined) return <LoadingPage label="Loading place" />;
 
+
   return (
-    <div className="atlas">
-      <MapPanel key="place-map" center={center} zoom={16} selectedOrgId={org.orgID} onSelect={select} />
-      <main className="atlas-panel">
+    <>
         <section className="slab">
           <TopBar />
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -182,7 +183,6 @@ export default function Place() {
             </button>
           )}
         </section>
-      </main>
-    </div>
+    </>
   );
 }

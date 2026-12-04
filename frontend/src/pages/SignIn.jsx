@@ -80,7 +80,7 @@ function PhoneForm({ onDone, submitLabel }) {
     return (
       <form onSubmit={send} className="field" style={{ gap: 14 }} noValidate>
         <label className="label" htmlFor="phone">Phone number</label>
-        <PhoneInput id="phone" international defaultCountry="IN" value={phone} onChange={setPhone} autoComplete="tel" disabled={busy} />
+        <PhoneInput id="phone" flagUrl="/flags/{XX}.svg" international defaultCountry="IN" value={phone} onChange={setPhone} autoComplete="tel" disabled={busy} />
         <span className="field-hint">We'll text you a 6-digit code. Standard message rates may apply.</span>
         {error && <span className="field-error" role="alert">{error}</span>}
         <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy}>
@@ -150,7 +150,7 @@ export default function SignIn({ mode }) {
 
   return (
     <div className="split">
-      <aside className="slab" style={{ padding: "28px 40px 40px", gap: 28 }}>
+      <aside className="slab split-aside signin-aside">
         <Link to="/" className="brand" style={{ color: "var(--on-ink)" }}>
           <LogoMark size={34} onDark />
           Starstone
@@ -169,8 +169,12 @@ export default function SignIn({ mode }) {
         </ul>
       </aside>
 
-      <main style={{ display: "flex", justifyContent: "center", padding: "56px 24px" }}>
+      <main className="signin-main">
         <div style={{ width: "100%", maxWidth: 420, display: "flex", flexDirection: "column", gap: 22 }}>
+          <Link to="/" className="brand signin-mobile-brand">
+            <LogoMark size={30} />
+            Starstone
+          </Link>
           <div>
             <h1 style={{ fontSize: 32 }}>{addPhone ? "Add your phone" : "Sign in"}</h1>
             <p className="muted" style={{ margin: "8px 0 0" }}>

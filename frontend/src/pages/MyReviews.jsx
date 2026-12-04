@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import ReviewCard from "../components/ReviewCard.jsx";
@@ -6,6 +6,7 @@ import TopBar from "../components/TopBar.jsx";
 import Spinner, { LoadingPage } from "../components/Spinner.jsx";
 import { reviews as reviewsApi } from "../lib/api.js";
 import { maskPhone } from "../lib/format.js";
+import { groupByPlace } from "../lib/reviews.js";
 import { useAuth } from "../lib/session.jsx";
 import { useTitle } from "../lib/usePlaceSelection.js";
 
@@ -15,6 +16,7 @@ export default function MyReviews() {
   const [list, setList] = useState(null);
   const [nextBefore, setNextBefore] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const places = useMemo(() => (list ? groupByPlace(list) : []), [list]);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -63,7 +65,7 @@ export default function MyReviews() {
           <h1 style={{ fontSize: "clamp(30px, 4vw, 40px)" }}>My reviews</h1>
           <p className="lede">
             Signed in{user.phone ? ` with ${maskPhone(user.phone)}` : ""}
-            {list ? ` · ${list.length}${nextBefore ? "+" : ""} ${list.length === 1 ? "review" : "reviews"}` : ""}
+            {list ? ` · ${list.length}${nextBefore ? "+" : ""} ${list.length === 1 ? "review" : "reviews"} of ${places.length}${nextBefore ? "+" : ""} ${places.length === 1 ? "place" : "places"}` : ""}
           </p>
         </div>
       </section>
@@ -78,7 +80,7 @@ export default function MyReviews() {
               <Link to="/" className="btn btn-primary">Find a place on the map</Link>
             </div>
           ) : (
-            list.map((review) => <ReviewCard key={review.reviewID} review={review} place />)
+            places.map((review) => <ReviewCard key={review.reviewID} review={review} place />)
           )}
           {nextBefore && (
             <button type="button" className="btn btn-outline" style={{ alignSelf: "center" }} disabled={loadingMore} onClick={loadMore}>

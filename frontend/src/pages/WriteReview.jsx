@@ -102,13 +102,13 @@ export default function WriteReview() {
 
   return (
     <div className="split">
-      <aside className="slab" style={{ padding: "28px 40px", gap: 24 }}>
+      <aside className="slab split-aside">
         <Link to={`/place/${id}`} style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "var(--on-ink-muted)", textDecoration: "none", fontWeight: 500 }}>
           <BackIcon />Back to the place
         </Link>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <span className="eyebrow">You're reviewing</span>
-          <h2 style={{ fontSize: 30 }}>{org.name}</h2>
+          <h2 style={{ fontSize: "clamp(24px, 3vw, 30px)" }}>{org.name}</h2>
           <span style={{ color: "var(--on-ink-muted)", fontSize: 15 }}>
             {org.address}
             {org.ratingCount ? ` · ★ ${formatRating(org.ratingAverage)} from ${reviewCountLabel(org.ratingCount)}` : ""}
@@ -125,8 +125,8 @@ export default function WriteReview() {
         </div>
       </aside>
 
-      <form className="content" style={{ maxWidth: 820, gap: 22, padding: "32px 56px" }} onSubmit={submit} noValidate>
-        <h1 style={{ fontSize: 32 }}>{updating ? "Update your review" : "Write a review"}</h1>
+      <form className="content split-form" onSubmit={submit} noValidate>
+        <h1 style={{ fontSize: "clamp(26px, 3vw, 32px)" }}>{updating ? "Update your review" : "Write a review"}</h1>
 
         {updating && (
           <div className="notice" role="note">

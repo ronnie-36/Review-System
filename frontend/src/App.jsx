@@ -4,6 +4,7 @@ import { ToastContainer } from "react-toastify";
 import Home from "./pages/Home.jsx";
 import Place from "./pages/Place.jsx";
 import NotFound from "./pages/NotFound.jsx";
+import MapLayout from "./components/MapLayout.jsx";
 import { LoadingPage } from "./components/Spinner.jsx";
 import { useAuth } from "./lib/session.jsx";
 import { takeRememberedNext } from "./lib/next.js";
@@ -31,8 +32,10 @@ export default function App() {
       <ResumeAfterSignIn />
       <Suspense fallback={<LoadingPage />}>
       <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/place/:id" element={<Place />} />
+        <Route element={<MapLayout />}>
+          <Route path="/" element={<Home />} />
+          <Route path="/place/:id" element={<Place />} />
+        </Route>
         <Route path="/place/:id/review" element={<WriteReview />} />
         {/* /login and /addphone are where the backend redirects after Google sign-in. */}
         <Route path="/login" element={<SignIn mode="signin" />} />
@@ -42,7 +45,7 @@ export default function App() {
         <Route path="*" element={<NotFound />} />
       </Routes>
       </Suspense>
-      <ToastContainer position="bottom-center" autoClose={5000} newestOnTop closeOnClick={false} />
+      <ToastContainer position="bottom-center" autoClose={4000} hideProgressBar newestOnTop theme="dark" closeOnClick={false} />
     </>
   );
 }

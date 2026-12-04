@@ -19,3 +19,24 @@ export function groupReviews(list) {
   }
   return groups;
 }
+
+/**
+ * My reviews: one card per place. The newest review of each place leads and the person's
+ * earlier reviews of it are folded underneath (input newest first).
+ */
+export function groupByPlace(list) {
+  const groups = [];
+  const byOrg = new Map();
+  for (const review of list) {
+    const key = review.orgID ?? review.reviewID;
+    const group = byOrg.get(key);
+    if (group) {
+      group.earlier.push(review);
+      continue;
+    }
+    const lead = { ...review, earlier: [] };
+    byOrg.set(key, lead);
+    groups.push(lead);
+  }
+  return groups;
+}

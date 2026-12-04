@@ -3,40 +3,89 @@ import { Link } from "react-router-dom";
 import { orgs } from "../lib/api.js";
 import { DEFAULT_CENTER, MAP_ID, PLACE_FIELDS, fromPlace, loadMaps, visibleRadiusKm } from "../lib/maps.js";
 import { formatRating } from "../lib/format.js";
-import { LocateIcon, ShieldIcon } from "./Icons.jsx";
+import { CloseIcon, ShieldIcon } from "./Icons.jsx";
 import { LogoMark } from "./Logo.jsx";
 
+const NAMES_FROM_ZOOM = 14; // below this, chips show only the rating
+const TRUST_KEY = "starstone:trust-collapsed";
+const LOCATE_SVG =
+  '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>';
+
+const shortName = (name) => (name.length > 24 ? name.slice(0, 22).trimEnd() + "…" : name);
+
+function chipElement(org) {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.className = "map-chip";
+  fillChip(el, org);
+  return el;
+}
+
+function fillChip(el, org) {
+  const score = document.createElement("span");
+  score.className = "map-chip-score";
+  score.textContent = org.ratingCount ? `★ ${formatRating(org.ratingAverage)}` : "New";
+  const name = document.createElement("span");
+  name.className = "map-chip-name";
+  name.textContent = shortName(org.name);
+  el.replaceChildren(score, name);
+  el.setAttribute("aria-label", `${org.name}, ${org.ratingCount ? `rated ${formatRating(org.ratingAverage)}` : "no reviews yet"}`);
+}
+
+const orgLocation = (org) => ({ lat: Number(org.loc_lat), lng: Number(org.loc_long) });
+
+/** "Why you can trust these reviews", collapsible; the choice is remembered. */
+function TrustCard() {
+  const [collapsed, setCollapsed] = useState(() => {
+    const saved = localStorage.getItem(TRUST_KEY);
+    if (saved !== null) return saved === "1";
+    return window.matchMedia?.("(max-width: 900px)").matches ?? false; // phones start collapsed
+  });
+  const toggle = (value) => {
+    setCollapsed(value);
+    localStorage.setItem(TRUST_KEY, value ? "1" : "0");
+  };
+  if (collapsed) {
+    return (
+      <button type="button" className="map-trust-pill" onClick={() => toggle(false)} aria-expanded="false">
+        <ShieldIcon size={18} />
+        Why trust these reviews?
+      </button>
+    );
+  }
+  return (
+    <aside className="map-trust" aria-label="Why you can trust these reviews">
+      <ShieldIcon />
+      <div>
+        <h2>Why you can trust these reviews</h2>
+        <p>Every review is recorded on a public blockchain the moment it's posted. Nobody, including us or the place itself, can edit or delete it.</p>
+      </div>
+      <button type="button" className="map-trust-close" aria-label="Hide this" aria-expanded="true" onClick={() => toggle(true)}>
+        <CloseIcon />
+      </button>
+    </aside>
+  );
+}
+
 /**
- * The left-hand map: rating chips for places we know (from /org/nearby, refreshed as you pan),
- * Google's place search, and point-of-interest clicks. Selecting anything calls
- * onSelect({ orgID?, placeId, name, address, location }).
+ * The map. It stays mounted while the right-hand panel changes (see MapLayout).
+ * - Rating chips for places we know (/org/nearby), refreshed as you pan.
+ * - Google's place search and point-of-interest clicks call onSelect({ orgID?, placeId, name, address, location }).
+ * - `focus` = { center, zoom } pans there when it changes; `selectedOrgId` highlights a chip.
  */
-export default function MapPanel({
-  center,
-  zoom = 15,
-  selectedOrgId,
-  selectedPlace,
-  onSelect,
-  onNearby,
-  locate = false,
-  search = true,
-  trust = true,
-}) {
+export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect, onNearby, locateOnLoad = false }) {
   const canvasRef = useRef(null);
   const searchRef = useRef(null);
   const mapRef = useRef(null);
   const libsRef = useRef(null);
   const chipsRef = useRef(new Map()); // orgID -> { marker, el, org }
   const dotRef = useRef(null);
-  const onSelectRef = useRef(onSelect);
-  const onNearbyRef = useRef(onNearby);
-  const selectedRef = useRef(selectedOrgId);
+  const meRef = useRef(null);
+  const locateRef = useRef(() => {});
+  const latest = useRef({});
   const [error, setError] = useState(null);
-  onSelectRef.current = onSelect;
-  onNearbyRef.current = onNearby;
-  selectedRef.current = selectedOrgId;
+  latest.current = { onSelect, onNearby, selectedOrgId };
 
-  // Create the map, search box and listeners once.
   useEffect(() => {
     let cancelled = false;
     const listeners = [];
@@ -54,27 +103,35 @@ export default function MapPanel({
       if (cancelled) return;
       libsRef.current = libs;
       const { maps, marker, places } = libs;
+      const collision = marker.CollisionBehavior?.REQUIRED_AND_HIDES_OPTIONAL ?? "REQUIRED_AND_HIDES_OPTIONAL";
 
       const map = new maps.Map(canvasRef.current, {
-        center: center ?? DEFAULT_CENTER,
-        zoom,
+        center: focus?.center ?? DEFAULT_CENTER,
+        zoom: focus?.zoom ?? 15,
         mapId: MAP_ID,
         disableDefaultUI: true,
         zoomControl: true,
+        zoomControlOptions: { position: maps.ControlPosition.RIGHT_BOTTOM },
         clickableIcons: true,
+        gestureHandling: "greedy",
       });
       mapRef.current = map;
 
-      const chip = (org) => {
-        const el = document.createElement("button");
-        el.type = "button";
-        el.className = "map-chip";
-        el.textContent = org.ratingCount ? `★ ${formatRating(org.ratingAverage)}` : "New";
-        el.setAttribute("aria-label", `${org.name}, ${org.ratingCount ? `rated ${formatRating(org.ratingAverage)}` : "no reviews yet"}`);
-        return el;
-      };
+      // "Show my location" as a map control, so Google stacks it with the zoom buttons.
+      const locateButton = document.createElement("button");
+      locateButton.type = "button";
+      locateButton.className = "map-control";
+      locateButton.title = "Show my location";
+      locateButton.setAttribute("aria-label", "Show my location");
+      locateButton.innerHTML = LOCATE_SVG;
+      locateButton.addEventListener("click", () => locateRef.current(true));
+      map.controls[maps.ControlPosition.RIGHT_BOTTOM].push(locateButton);
 
-      // Rating chips for places in view, refreshed when the map settles.
+      // Names on chips only when zoomed in enough to read them.
+      const syncCompact = () => canvasRef.current?.classList.toggle("is-compact", (map.getZoom() ?? 15) < NAMES_FROM_ZOOM);
+      syncCompact();
+      listeners.push(map.addListener("zoom_changed", syncCompact));
+
       const refresh = async () => {
         const c = map.getCenter();
         if (!c) return;
@@ -86,45 +143,48 @@ export default function MapPanel({
         }
         if (cancelled) return;
         const seen = new Set();
+        const selected = latest.current.selectedOrgId;
         for (const org of list) {
           seen.add(org.orgID);
-          if (chipsRef.current.has(org.orgID)) continue;
-          const el = chip(org);
-          el.classList.toggle("is-selected", org.orgID === selectedRef.current);
+          const known = chipsRef.current.get(org.orgID);
+          if (known) {
+            if (known.org.ratingAverage !== org.ratingAverage || known.org.ratingCount !== org.ratingCount) {
+              fillChip(known.el, org);
+              known.org = org;
+            }
+            continue;
+          }
+          const el = chipElement(org);
+          el.classList.toggle("is-selected", org.orgID === selected);
           const m = new marker.AdvancedMarkerElement({
             map,
-            position: { lat: Number(org.loc_lat), lng: Number(org.loc_long) },
+            position: orgLocation(org),
             content: el,
             title: org.name,
-            zIndex: org.orgID === selectedRef.current ? 10 : 1,
+            zIndex: org.orgID === selected ? 10 : 1,
+            // Our chip carries the place's name, so Google's own label for it can step aside.
+            collisionBehavior: collision,
           });
           m.addListener("click", () =>
-            onSelectRef.current?.({
-              orgID: org.orgID,
-              placeId: org.placeID,
-              name: org.name,
-              address: org.address,
-              location: { lat: Number(org.loc_lat), lng: Number(org.loc_long) },
-            })
+            latest.current.onSelect?.({ orgID: org.orgID, placeId: org.placeID, name: org.name, address: org.address, location: orgLocation(org) })
           );
           chipsRef.current.set(org.orgID, { marker: m, el, org });
         }
         for (const [id, { marker: m }] of chipsRef.current) {
-          if (!seen.has(id) && id !== selectedRef.current) {
+          if (!seen.has(id) && id !== latest.current.selectedOrgId) {
             m.map = null;
             chipsRef.current.delete(id);
           }
         }
-        onNearbyRef.current?.(list);
+        latest.current.onNearby?.(list);
       };
       listeners.push(
         map.addListener("idle", () => {
           clearTimeout(idleTimer);
-          idleTimer = setTimeout(refresh, 350);
+          idleTimer = setTimeout(refresh, 300);
         })
       );
 
-      // Clicking a point of interest selects that place.
       listeners.push(
         map.addListener("click", async (event) => {
           if (!event.placeId) return;
@@ -132,15 +192,14 @@ export default function MapPanel({
           try {
             const place = new places.Place({ id: event.placeId });
             await place.fetchFields({ fields: PLACE_FIELDS });
-            onSelectRef.current?.(fromPlace(place));
+            latest.current.onSelect?.(fromPlace(place));
           } catch (err) {
             console.warn("Couldn't load that place:", err);
           }
         })
       );
 
-      // Google's place search box.
-      if (search && searchRef.current) {
+      if (searchRef.current) {
         const box = new places.PlaceAutocompleteElement();
         box.setAttribute("placeholder", "Search for a place");
         searchRef.current.replaceChildren(box);
@@ -153,13 +212,13 @@ export default function MapPanel({
             map.setCenter(place.location);
             map.setZoom(17);
           }
-          onSelectRef.current?.(fromPlace(place));
+          latest.current.onSelect?.(fromPlace(place));
         };
         box.addEventListener("gmp-select", (e) => picked(e.placePrediction));
         box.addEventListener("gmp-placeselect", (e) => picked(e.place)); // older event name
       }
 
-      if (locate) locateMe(false);
+      if (locateOnLoad) locateRef.current(false);
     })();
 
     return () => {
@@ -169,16 +228,47 @@ export default function MapPanel({
       for (const { marker: m } of chipsRef.current.values()) m.map = null;
       chipsRef.current.clear();
       if (dotRef.current) dotRef.current.map = null;
+      if (meRef.current) meRef.current.map = null;
       searchRef.current?.replaceChildren();
     };
-    // Created once; later center/selection changes are applied by the effects below.
+    // Created once; later changes are applied by the effects below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Follow a new target location (e.g. navigating between places).
+  // Shows where you are (a blue dot) and moves the map there.
+  locateRef.current = (explicit) => {
+    if (!navigator.geolocation) {
+      if (explicit) setError("Your browser can't share your location.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const map = mapRef.current;
+        const libs = libsRef.current;
+        if (!map || !libs) return;
+        const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        if (!meRef.current) {
+          const el = document.createElement("span");
+          el.className = "map-me";
+          meRef.current = new libs.marker.AdvancedMarkerElement({ map, position: here, content: el, title: "Your location", zIndex: 5 });
+        } else {
+          meRef.current.position = here;
+        }
+        map.panTo(here);
+        if ((map.getZoom() ?? 0) < 15) map.setZoom(15);
+      },
+      () => explicit && setError("We couldn't get your location. Check your browser's location permission."),
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 }
+    );
+  };
+
+  // Follow the panel: pan to the place being shown.
   useEffect(() => {
-    if (mapRef.current && center) mapRef.current.panTo(center);
-  }, [center?.lat, center?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
+    const map = mapRef.current;
+    if (!map || !focus?.center) return;
+    map.panTo(focus.center);
+    if (focus.zoom && (map.getZoom() ?? 0) < focus.zoom - 1) map.setZoom(focus.zoom);
+  }, [focus?.center?.lat, focus?.center?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Highlight the selected chip.
   useEffect(() => {
@@ -188,14 +278,14 @@ export default function MapPanel({
     }
   }, [selectedOrgId]);
 
-  // A selected place we have no reviews for gets a plain dot.
+  // A selected place we have no page for yet gets a plain dot.
   useEffect(() => {
     const libs = libsRef.current;
     if (dotRef.current) dotRef.current.map = null;
     dotRef.current = null;
     if (!libs || !mapRef.current || !selectedPlace?.location || selectedPlace.orgID) return;
     const el = document.createElement("span");
-    el.className = "map-dot is-selected";
+    el.className = "map-dot";
     dotRef.current = new libs.marker.AdvancedMarkerElement({
       map: mapRef.current,
       position: selectedPlace.location,
@@ -205,41 +295,25 @@ export default function MapPanel({
     });
   }, [selectedPlace]);
 
-  function locateMe(explicit = true) {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        mapRef.current?.panTo({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        mapRef.current?.setZoom(15);
-      },
-      () => explicit && setError("We couldn't get your location. Check your browser's location permission."),
-      { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 }
-    );
-  }
+  // Clear a location error after a few seconds.
+  useEffect(() => {
+    if (!error || !mapRef.current) return;
+    const t = setTimeout(() => setError(null), 6000);
+    return () => clearTimeout(t);
+  }, [error]);
 
   return (
     <div className="atlas-map">
       <div ref={canvasRef} className="map-canvas" aria-label="Map of places" />
-      {error && <div className="map-error" role="alert">{error}</div>}
+      {error && <div className={mapRef.current ? "map-toast" : "map-error"} role="alert">{error}</div>}
       <div className="map-top">
         <Link to="/" className="brand-pill" aria-label="Starstone home">
           <LogoMark size={28} onDark />
           <span>Starstone</span>
         </Link>
-        {search && <div ref={searchRef} className="map-search" />}
+        <div ref={searchRef} className="map-search" />
       </div>
-      <button type="button" className="map-locate" aria-label="Show my location" onClick={() => locateMe(true)}>
-        <LocateIcon />
-      </button>
-      {trust && (
-        <aside className="map-trust" aria-label="Why you can trust these reviews">
-          <ShieldIcon />
-          <div>
-            <h2>Why you can trust these reviews</h2>
-            <p>Every review is recorded on a public blockchain the moment it's posted. Nobody, including us or the organisation, can edit or delete it.</p>
-          </div>
-        </aside>
-      )}
+      <TrustCard />
     </div>
   );
 }

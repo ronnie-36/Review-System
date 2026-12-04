@@ -1,10 +1,9 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
-import MapPanel from "../components/MapPanel.jsx";
+import { useEffect, useState } from "react";
+import { Link, useOutletContext } from "react-router-dom";
 import TopBar from "../components/TopBar.jsx";
 import Spinner from "../components/Spinner.jsx";
 import { formatRating, reviewCountLabel } from "../lib/format.js";
-import { usePlaceSelection, useTitle } from "../lib/usePlaceSelection.js";
+import { useTitle } from "../lib/usePlaceSelection.js";
 import { useAuth } from "../lib/session.jsx";
 
 const PAGE = 8;
@@ -23,7 +22,7 @@ function SelectedPlace({ place, busy, signedIn }) {
           </span>
         ) : place.unknown && !signedIn ? (
           <span className="small">
-            Nobody has reviewed this place yet. <Link to="/login?next=/">Sign in</Link> to be the first.
+            Nobody has reviewed this place yet. <Link to="/login">Sign in</Link> to be the first.
           </span>
         ) : null}
       </div>
@@ -34,14 +33,15 @@ function SelectedPlace({ place, busy, signedIn }) {
 export default function Home() {
   useTitle(null);
   const { signedIn } = useAuth();
-  const { selected, busy, select } = usePlaceSelection();
-  const [nearby, setNearby] = useState(null);
+  const { nearby, selection, setFocus } = useOutletContext();
+  const { selected, busy } = selection;
   const [shown, setShown] = useState(PAGE);
 
+  // No place is highlighted on the home panel.
+  useEffect(() => setFocus((f) => (f ? { ...f, orgId: null } : f)), [setFocus]);
+
   return (
-    <div className="atlas">
-      <MapPanel locate onSelect={select} onNearby={setNearby} selectedPlace={selected} />
-      <main className="atlas-panel">
+    <>
         <section className="slab">
           <TopBar />
           <h1 style={{ fontSize: "clamp(30px, 4vw, 40px)" }}>Find a place. Read what people recorded.</h1>
@@ -83,7 +83,6 @@ export default function Home() {
             </>
           )}
         </section>
-      </main>
-    </div>
+    </>
   );
 }
