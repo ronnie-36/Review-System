@@ -93,6 +93,16 @@ export const kv = {
     return result === "OK";
   },
 
+  /** Increments an integer counter (creating it at 1) and returns the new value. */
+  async incr(key) {
+    if (!usingRedis()) {
+      const next = Number(memGet(key) ?? 0) + 1;
+      memory.set(key, { value: String(next) });
+      return next;
+    }
+    return (await getRedis()).incr(key);
+  },
+
   async del(...keys) {
     if (!usingRedis()) return keys.forEach((k) => memory.delete(k));
     await (await getRedis()).del(keys);

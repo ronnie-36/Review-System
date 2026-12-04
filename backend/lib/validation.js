@@ -128,6 +128,19 @@ export const uploadRequest = z
 // Idempotency-Key header on POST /review/add: a random id the browser makes per submission.
 export const idempotencyKey = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/, "Invalid Idempotency-Key header");
 
+// ?limit=10&before=N on review lists (before = the nextBefore cursor from the previous page).
+export const pageQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+  before: z.coerce.number().int().min(1).optional(),
+});
+
+// ?lat=..&lng=..&radiusKm=.. for places near a point.
+export const nearbyQuery = z.object({
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  radiusKm: z.coerce.number().positive().max(25).default(2),
+});
+
 export const sendOtpBody = z.object({ phone });
 export const verifyOtpBody = z.object({ phone, otp });
 export const orgSearchBody = z.object({ place_id: placeId });
