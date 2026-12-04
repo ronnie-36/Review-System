@@ -6,7 +6,9 @@ import * as chain from "./chainService.js";
 import * as ipfs from "./ipfsService.js";
 import * as orgService from "./orgService.js";
 
-const CACHE_SECONDS = 60;
+// Review lists can be cached for a while: only this backend can write reviews (the program is
+// admin-only) and every post clears the affected lists, so new reviews still appear at once.
+const CACHE_SECONDS = 10 * 60;
 const orgCacheKey = (orgId) => `cache:reviews:org:${orgId}`;
 const userCacheKey = (userId) => `cache:reviews:user:${userId}`;
 
