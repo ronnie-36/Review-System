@@ -21,6 +21,8 @@ const ERR_UNAUTHORIZED: u32 = 6000;
 const ERR_INVALID_RATING: u32 = 6001;
 const ERR_INVALID_CONTENT: u32 = 6002;
 const ERR_INVALID_ID: u32 = 6003;
+const ERR_REVIEW_TOO_SOON: u32 = 6005;
+const DAY: i64 = 24 * 60 * 60;
 
 struct Env {
     svm: LiteSVM,
@@ -44,6 +46,9 @@ fn user_pda(id: &str) -> Pubkey {
 }
 fn review_pda(org: &Pubkey, index: u64) -> Pubkey {
     pda(&[b"review", org.as_ref(), &index.to_le_bytes()])
+}
+fn user_org_pda(user: &Pubkey, org: &Pubkey) -> Pubkey {
+    pda(&[b"user_org", user.as_ref(), org.as_ref()])
 }
 fn user_review_pda(user: &Pubkey, index: u64) -> Pubkey {
     pda(&[b"user_review", user.as_ref(), &index.to_le_bytes()])
@@ -153,7 +158,25 @@ impl Env {
     }
 
     fn create_review(&mut self, signer: &Keypair, rating: u8, cid: &str) -> Result<Pubkey, u32> {
-        let (org, user) = (org_pda(ORG), user_pda(USER));
+        self.create_review_as(signer, ORG, USER, rating, cid)
+    }
+
+    /// Moves the cluster clock forward.
+    fn warp(&mut self, seconds: i64) {
+        let mut clock: anchor_lang::prelude::Clock = self.svm.get_sysvar();
+        clock.unix_timestamp += seconds;
+        self.svm.set_sysvar(&clock);
+    }
+
+    fn create_review_as(
+        &mut self,
+        signer: &Keypair,
+        org_id: &str,
+        user_id: &str,
+        rating: u8,
+        cid: &str,
+    ) -> Result<Pubkey, u32> {
+        let (org, user) = (org_pda(org_id), user_pda(user_id));
         let org_index = self.fetch::<Organization>(&org).review_count;
         let user_index = self.fetch::<User>(&user).review_count;
         let review = review_pda(&org, org_index);
@@ -165,13 +188,14 @@ impl Env {
                 user,
                 review,
                 user_review: user_review_pda(&user, user_index),
+                user_org: user_org_pda(&user, &org),
                 admin: signer.pubkey(),
                 system_program: system_program::ID,
             }
             .to_account_metas(None),
             data: starstone::instruction::CreateReview {
-                org_id: ORG.into(),
-                user_id: USER.into(),
+                org_id: org_id.into(),
+                user_id: user_id.into(),
                 rating,
                 content_cid: cid.into(),
             }
@@ -243,6 +267,7 @@ fn writes_a_review_with_cluster_time_and_links() {
     let pointer: UserReview = env.fetch(&user_review_pda(&user_pda(USER), 0));
     assert_eq!(pointer.review, address);
 
+    env.warp(30 * DAY); // the same person may post again after the cooldown
     let second = env.create_review(&admin, 5, CID).unwrap();
     assert_eq!(second, review_pda(&org_pda(ORG), 1));
 }
@@ -296,4 +321,54 @@ fn admin_role_can_be_handed_over() {
     env.send(set_admin(&old_admin, new_admin.pubkey()), &old_admin).unwrap();
     assert_eq!(env.create_review(&old_admin, 5, CID), Err(ERR_UNAUTHORIZED));
     env.create_review(&new_admin, 5, CID).unwrap();
+}
+
+#[test]
+fn one_current_review_per_person_per_org() {
+    let mut env = Env::new().with_org_and_user();
+    let admin = env.admin.insecure_clone();
+    let (org, user) = (org_pda(ORG), user_pda(USER));
+
+    let first = env.create_review(&admin, 2, CID).unwrap();
+    let record: starstone::UserOrg = env.fetch(&user_org_pda(&user, &org));
+    assert_eq!(record.latest_review, first);
+    assert_eq!(record.review_count, 1);
+
+    // A second review straight away, or a day short of 30, is refused.
+    assert_eq!(env.create_review(&admin, 5, CID), Err(ERR_REVIEW_TOO_SOON));
+    env.warp(29 * DAY);
+    assert_eq!(env.create_review(&admin, 5, CID), Err(ERR_REVIEW_TOO_SOON));
+    assert_eq!(env.fetch::<Organization>(&org).review_count, 1);
+
+    // After 30 days it's accepted and becomes the person's current review.
+    env.warp(DAY);
+    let second = env.create_review(&admin, 5, CID).unwrap();
+    let record: starstone::UserOrg = env.fetch(&user_org_pda(&user, &org));
+    assert_eq!(record.latest_review, second);
+    assert_eq!(record.review_count, 2);
+    // The earlier review is still there, unchanged.
+    assert_eq!(env.fetch::<Review>(&first).rating, 2);
+    assert_eq!(env.fetch::<Organization>(&org).review_count, 2);
+
+    // And the clock restarts from the new review.
+    assert_eq!(env.create_review(&admin, 4, CID), Err(ERR_REVIEW_TOO_SOON));
+}
+
+#[test]
+fn cooldown_is_per_person_and_per_organization() {
+    const ORG2: &str = "org-bbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const USER2: &str = "usr-cccccccccccccccccccccccccccc";
+    let mut env = Env::new().with_org_and_user();
+    let admin = env.admin.insecure_clone();
+    env.create_org(&admin, ORG2).unwrap();
+    env.create_user(&admin, USER2).unwrap();
+
+    env.create_review_as(&admin, ORG, USER, 3, CID).unwrap();
+    // Same person, another organization: fine.
+    env.create_review_as(&admin, ORG2, USER, 4, CID).unwrap();
+    // Another person, same organization: fine.
+    env.create_review_as(&admin, ORG, USER2, 5, CID).unwrap();
+    // But each pair is now on its own cooldown.
+    assert_eq!(env.create_review_as(&admin, ORG2, USER, 1, CID), Err(ERR_REVIEW_TOO_SOON));
+    assert_eq!(env.create_review_as(&admin, ORG, USER2, 1, CID), Err(ERR_REVIEW_TOO_SOON));
 }

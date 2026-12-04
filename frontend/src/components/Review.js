@@ -68,6 +68,9 @@ function Review({ review }) {
         starDimension="1rem"
       />
       <div>{parseTime(review.time)}</div>
+      {review.current === false && (
+        <div className="text-muted small">Earlier review by the same person · not counted in the rating</div>
+      )}
       {review.contentUnavailable ? (
         <div className="text-muted fst-italic">
           This review's text couldn't be loaded or verified right now. Its rating is recorded on-chain.

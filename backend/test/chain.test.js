@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PROGRAM_ID, PublicKey } from "../config/solana/main.js";
-import { configPda, orgPda, reviewPda, userPda, userReviewPda } from "../services/chainService.js";
+import { configPda, orgPda, reviewPda, userOrgPda, userPda, userReviewPda, REVIEW_COOLDOWN_SECS } from "../services/chainService.js";
 
 const ID = "org-aaaaaaaaaaaaaaaaaaaaaaaaaaaa"; // 32 chars, like a real chain id
 
@@ -30,4 +30,12 @@ test("PDAs use the program's seeds, with u64 little-endian indexes", () => {
   }
   // The old program used a single byte, so index 256 collided with 0. Not any more.
   assert.ok(!reviewPda(org, 256).equals(reviewPda(org, 0)));
+});
+
+test("one-review rule: user_org PDA and cooldown match the program", () => {
+  const org = orgPda(ID);
+  const user = userPda(ID);
+  assert.ok(userOrgPda(user, org).equals(expected(Buffer.from("user_org"), user.toBuffer(), org.toBuffer())));
+  assert.ok(!userOrgPda(user, org).equals(userOrgPda(org, user)), "order matters: (user, org)");
+  assert.equal(REVIEW_COOLDOWN_SECS, 30 * 24 * 60 * 60);
 });

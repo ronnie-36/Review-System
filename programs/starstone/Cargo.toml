@@ -22,7 +22,7 @@ custom-heap = []
 custom-panic = []
 
 [dependencies]
-anchor-lang = "1.2.2"
+anchor-lang = { version = "1.2.2", features = ["init-if-needed"] }
 
 [dev-dependencies]
 # Versions aligned with what litesvm 0.18.3 itself depends on.

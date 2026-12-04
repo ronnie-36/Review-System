@@ -6,16 +6,43 @@ import { query } from "../config/db.js";
 import { orgChainId } from "./chainId.js";
 import { orgPda } from "./chainService.js";
 
-// Columns returned to the browser.
-const PUBLIC_COLUMNS = "orgID, placeID, name, loc_lat, loc_long, phone, address, email, website";
+// Columns returned to the browser (ratingSum/ratingCount become ratingAverage/ratingCount).
+const PUBLIC_COLUMNS = "orgID, placeID, name, loc_lat, loc_long, phone, address, email, website, ratingSum, ratingCount";
 
-const first = (rows) => rows[0] ?? null;
+/** Turns rating totals into an average (one decimal), or null when nobody has reviewed yet. */
+const withRating = (row) => {
+  if (!row) return row;
+  const { ratingSum, ratingCount, ...org } = row;
+  const count = Number(ratingCount ?? 0);
+  return { ...org, ratingCount: count, ratingAverage: count ? Math.round((Number(ratingSum) / count) * 10) / 10 : null };
+};
+
+const first = (rows) => withRating(rows[0] ?? null);
 
 export const findByPlaceId = async (placeId) =>
   first(await query(`SELECT ${PUBLIC_COLUMNS} FROM Organization WHERE placeID = ?`, [placeId]));
 
 export const findById = async (orgId) =>
   first(await query(`SELECT ${PUBLIC_COLUMNS}, chainID FROM Organization WHERE orgID = ?`, [orgId]));
+
+/**
+ * Updates an org's rating totals after a review is recorded. With `previousRating` (the person's
+ * earlier current review, now replaced) the count stays the same and the old rating is swapped out.
+ */
+export async function applyRating(orgId, rating, previousRating = null) {
+  if (previousRating == null) {
+    await query("UPDATE Organization SET ratingSum = ratingSum + ?, ratingCount = ratingCount + 1 WHERE orgID = ?", [rating, orgId]);
+  } else {
+    await query("UPDATE Organization SET ratingSum = ratingSum + ? - ? WHERE orgID = ?", [rating, previousRating, orgId]);
+  }
+}
+
+/** Overwrites an org's totals (used by scripts/recompute-ratings.js). */
+export async function setRatingTotals(orgId, sum, count) {
+  await query("UPDATE Organization SET ratingSum = ?, ratingCount = ? WHERE orgID = ?", [sum, count, orgId]);
+}
+
+export const listAllForRecompute = () => query("SELECT orgID, chainID FROM Organization");
 
 /** Batch lookup used when listing a user's reviews: on-chain org address -> public org row. */
 export async function findByChainAddresses(addresses) {
@@ -24,7 +51,7 @@ export async function findByChainAddresses(addresses) {
     `SELECT ${PUBLIC_COLUMNS}, chainAddress FROM Organization WHERE chainAddress IN (?)`,
     [addresses]
   );
-  return new Map(rows.map(({ chainAddress, ...org }) => [chainAddress, org]));
+  return new Map(rows.map(({ chainAddress, ...org }) => [chainAddress, withRating(org)]));
 }
 
 // Places API (New): https://developers.google.com/maps/documentation/places/web-service/place-details
@@ -79,5 +106,5 @@ export async function getOrCreateByPlaceId(placeId) {
     throw err;
   }
   // The on-chain account is created lazily with the first review (see chainService.ensureOrg).
-  return org;
+  return { ...org, ratingCount: 0, ratingAverage: null };
 }

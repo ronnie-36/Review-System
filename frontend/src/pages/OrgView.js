@@ -19,6 +19,13 @@ import { fetchReviewsByOrg } from "../apiHelpers/review";
 import { Loader } from "@googlemaps/js-api-loader";
 import initMap from "./js/orgMap";
 
+// One current review per person: earlier reviews they've replaced don't count in the average.
+const averageRating = (reviews) => {
+  const current = reviews.filter((r) => r.current !== false);
+  if (current.length === 0) return 0;
+  return Math.round((current.reduce((total, r) => total + r.rating, 0) / current.length) * 10) / 10;
+};
+
 function OrgView({ logged, setLogged, userID, org }) {
   const [addSection, setAddSection] = useState(false);
   const [currentPage, setCurrentPage] = useState(0);
@@ -68,10 +75,7 @@ function OrgView({ logged, setLogged, userID, org }) {
           setReviews(response.reviews);
           setPageCount(Math.ceil(response.reviews.length / pageSize));
           if (response.reviews.length !== 0) {
-            setavgRating(
-              Math.round((response.reviews.reduce((total, review) => total + review.rating, 0) /
-                response.reviews.length) * 100) / 100
-            );
+            setavgRating(averageRating(response.reviews));
           }
         } else {
           toast.error("Unable to fetch reviews");
@@ -91,9 +95,7 @@ function OrgView({ logged, setLogged, userID, org }) {
     }
     else if (reviews.length !== 0) {
       setPageCount(Math.ceil(reviews.length / pageSize));
-      setavgRating(
-        Math.round((reviews.reduce((total, review) => total + review.rating, 0) / reviews.length) * 100) / 100
-      );
+      setavgRating(averageRating(reviews));
     }
   }, [org, addSection, navigate, loader, reviews]);
 
