@@ -5,6 +5,7 @@ import Dropzone from "react-dropzone-uploader";
 import StarRatings from "react-star-ratings";
 import PreviewMedia from "./PreviewMedia";
 import { newIdempotencyKey, postReview, uploadMedia } from "../apiHelpers/review";
+import { compressImage, videoDuration } from "./js/prepareMedia";
 import { toast } from "react-toastify";
 
 // Must match the backend's limits (backend/lib/validation.js).
@@ -12,14 +13,15 @@ const TEXT_MAX = 1000;
 const CAPTION_MAX = 200;
 // Accepted MIME spellings per kind (browsers and Pinata name some formats differently).
 const MEDIA = {
-  images: { types: ["image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/webp", "image/gif"], maxMB: 10 },
-  videos: { types: ["video/mp4", "video/webm", "video/quicktime"], maxMB: 50 },
+  // Images are compressed before upload, so larger originals are fine; the result must fit maxMB.
+  images: { types: ["image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/webp", "image/gif"], maxMB: 10, maxOriginalMB: 25 },
+  videos: { types: ["video/mp4", "video/webm", "video/quicktime"], maxMB: 30, maxSeconds: 60 },
   audios: {
     types: [
       "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac",
       "audio/webm", "audio/ogg", "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave",
     ],
-    maxMB: 20,
+    maxMB: 10,
   },
 };
 // Some systems report no type for e.g. .m4a; fall back to the extension.
@@ -70,9 +72,18 @@ function NewReview({ org, setAddSection, setReviews }) {
     try {
       idempotencyKey.current = idempotencyKey.current || newIdempotencyKey();
 
-      setStage(media.length ? "Uploading attachments…" : "");
       const kinds = ["images", "videos", "audios"];
-      const cids = await uploadMedia(kinds.flatMap((k) => newReview[k].map((m) => m.file)), mimeOf);
+      // Resize/re-encode photos first: much smaller uploads, and no GPS/EXIF metadata.
+      if (newReview.images.length) setStage("Preparing photos…");
+      const images = await Promise.all(newReview.images.map((m) => compressImage(m.file, mimeOf(m.file))));
+      const tooBig = images.find((f) => f.size > MEDIA.images.maxMB * 1024 * 1024);
+      if (tooBig) throw new Error(`${tooBig.name} is still larger than ${MEDIA.images.maxMB} MB after compression`);
+      const files = [...images, ...newReview.videos.map((m) => m.file), ...newReview.audios.map((m) => m.file)];
+
+      if (files.length) setStage("Uploading attachments… 0%");
+      const cids = await uploadMedia(files, mimeOf, (fraction) =>
+        setStage(`Uploading attachments… ${Math.round(fraction * 100)}%`)
+      );
       let i = 0;
       const withCids = Object.fromEntries(
         kinds.map((k) => [k, newReview[k].map((m) => ({ cid: cids[i++], caption: (m.caption || "").trim() }))])
@@ -100,20 +111,28 @@ function NewReview({ org, setAddSection, setReviews }) {
     }
   };
 
-  const handleChangeStatus = ({ meta, file }, status) => {
+  // Rejected files are removed from the drop area too, so nothing looks attached that isn't.
+  const reject = (remove, message) => {
+    toast.error(message);
+    remove();
+  };
+
+  const handleChangeStatus = async ({ meta, file, remove }, status) => {
     const kind = kindOf(file);
     if (!kind) {
-      if (status === "done") toast.error(`${file.name}: that file type isn't supported`);
+      if (status === "done") reject(remove, `${file.name}: that file type isn't supported`);
       return;
     }
     if (status === "done") {
-      if (file.size > MEDIA[kind].maxMB * 1024 * 1024) {
-        toast.error(`${file.name} is larger than ${MEDIA[kind].maxMB} MB`);
-        return;
-      }
-      if (newReview[kind].length >= PER_KIND) {
-        toast.error(`At most ${PER_KIND} ${kind} per review`);
-        return;
+      const rules = MEDIA[kind];
+      const limitMB = rules.maxOriginalMB || rules.maxMB;
+      if (file.size > limitMB * 1024 * 1024) return reject(remove, `${file.name} is larger than ${limitMB} MB`);
+      if (newReview[kind].length >= PER_KIND) return reject(remove, `At most ${PER_KIND} ${kind} per review`);
+      if (rules.maxSeconds) {
+        const seconds = await videoDuration(file);
+        if (seconds !== null && seconds > rules.maxSeconds + 0.5) {
+          return reject(remove, `${file.name} is ${Math.round(seconds)} s long; videos can be at most ${rules.maxSeconds} s`);
+        }
       }
       const newFile = { id: meta.id, meta, file, caption: "" };
       edit((old) => ({ ...old, [kind]: [...old[kind], newFile] }));
@@ -159,7 +178,7 @@ function NewReview({ org, setAddSection, setReviews }) {
         </FormGroup>
         <FormGroup>
           <Label className="fw-bold" for="dropzone">
-            Add photos, videos or audio (up to {PER_KIND} of each)
+            Add photos, videos (up to {MEDIA.videos.maxSeconds} s) or audio — up to {PER_KIND} of each
           </Label>
           <Dropzone
             id="dropzone"

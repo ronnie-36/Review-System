@@ -25,11 +25,42 @@ const fetchReviews = async (path) => {
 export const fetchReviewsByUser = () => fetchReviews("review/byuser");
 export const fetchReviewsByOrg = (orgID) => fetchReviews("review/byorg/" + encodeURIComponent(orgID));
 
+// POSTs one file to a signed upload link, reporting bytes sent. Resolves with Pinata's response.
+const uploadOne = (url, file, onProgress) =>
+  new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded);
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress(file.size);
+        try {
+          resolve(JSON.parse(xhr.responseText));
+        } catch {
+          reject(new Error(`Unable to upload ${file.name}. Please try again.`));
+        }
+      } else {
+        reject(
+          new Error(
+            xhr.status === 400 || xhr.status === 415
+              ? `${file.name}: the file's contents don't match a supported type`
+              : `Unable to upload ${file.name}. Please try again.`
+          )
+        );
+      }
+    };
+    xhr.onerror = () => reject(new Error(`Unable to upload ${file.name}. Check your connection and try again.`));
+    const form = new FormData();
+    form.append("file", file, file.name);
+    xhr.send(form);
+  });
+
 /**
  * Uploads files straight to IPFS storage. The backend hands out one short-lived upload link per
  * file; each file is POSTed to its link and comes back with a CID. Returns the CIDs in order.
+ * `onProgress(fraction)` reports overall progress (0..1) across all files.
  */
-export const uploadMedia = async (files, mimeOf = (f) => f.type) => {
+export const uploadMedia = async (files, mimeOf = (f) => f.type, onProgress = () => {}) => {
   if (files.length === 0) return [];
   const response = await fetch(API + "review/uploads", {
     method: "POST",
@@ -40,19 +71,16 @@ export const uploadMedia = async (files, mimeOf = (f) => f.type) => {
   if (!response.ok) throw new Error(await errorMessage(response, "Unable to prepare the upload"));
   const { uploads } = await response.json();
 
+  const total = files.reduce((sum, f) => sum + f.size, 0) || 1;
+  const sent = files.map(() => 0);
+  const report = () => onProgress(Math.min(1, sent.reduce((a, b) => a + b, 0) / total));
+
   return Promise.all(
     files.map(async (file, i) => {
-      const form = new FormData();
-      form.append("file", file, file.name);
-      const res = await fetch(uploads[i].url, { method: "POST", body: form });
-      if (!res.ok) {
-        throw new Error(
-          res.status === 400 || res.status === 415
-            ? `${file.name}: the file's contents don't match a supported type`
-            : `Unable to upload ${file.name}. Please try again.`
-        );
-      }
-      const { data } = await res.json();
+      const { data } = await uploadOne(uploads[i].url, file, (bytes) => {
+        sent[i] = bytes;
+        report();
+      });
       return data.cid;
     })
   );

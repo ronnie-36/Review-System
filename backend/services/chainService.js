@@ -21,23 +21,36 @@ const admin = () => getProgram().provider.wallet.publicKey;
 export const fetchOrg = (orgChainId) => getProgram().account.organization.fetchNullable(orgPda(orgChainId));
 export const fetchUser = (userChainId) => getProgram().account.user.fetchNullable(userPda(userChainId));
 
+// Accounts known to exist on-chain (they're never deleted), so repeat posts skip the lookup.
+const knownAccounts = new Set();
+
 /** Creates the org's on-chain account if it doesn't exist yet. */
 export async function ensureOrg(orgChainId) {
-  if (await fetchOrg(orgChainId)) return;
+  const key = `org:${orgChainId}`;
+  if (knownAccounts.has(key)) return;
+  if (await fetchOrg(orgChainId)) return void knownAccounts.add(key);
   await getProgram()
     .methods.createOrganization(orgChainId)
     .accountsPartial({ config: configPda(), organization: orgPda(orgChainId), admin: admin() })
     .rpc();
+  knownAccounts.add(key);
 }
 
 /** Creates the user's on-chain account if it doesn't exist yet. */
 export async function ensureUser(userChainId) {
-  if (await fetchUser(userChainId)) return;
+  const key = `user:${userChainId}`;
+  if (knownAccounts.has(key)) return;
+  if (await fetchUser(userChainId)) return void knownAccounts.add(key);
   await getProgram()
     .methods.createUser(userChainId)
     .accountsPartial({ config: configPda(), user: userPda(userChainId), admin: admin() })
     .rpc();
+  knownAccounts.add(key);
 }
+
+/** Makes sure the org's and user's accounts exist (run in parallel with other posting work). */
+export const prepareAccounts = (orgChainId, userChainId) =>
+  Promise.all([ensureOrg(orgChainId), ensureUser(userChainId)]);
 
 const accountExists = async (address) =>
   (await getProgram().provider.connection.getAccountInfo(address, "confirmed")) !== null;
@@ -55,7 +68,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * signature, so failed sends surface as "Unknown action 'undefined'" with no logs.)
  */
 export async function createReview(orgChainId, userChainId, rating, contentCid, attempts = 4) {
-  await Promise.all([ensureOrg(orgChainId), ensureUser(userChainId)]);
+  await prepareAccounts(orgChainId, userChainId); // instant if already prepared
   const organization = orgPda(orgChainId);
   const user = userPda(userChainId);
 

@@ -1,4 +1,5 @@
 import express from "express";
+import config from "../config/env.js";
 import { z } from "zod";
 import { requireUser } from "../middleware/auth.js";
 import { validate } from "../middleware/errors.js";
@@ -25,10 +26,14 @@ router.post("/uploads", requireUser(), uploadLimiter, validate(uploadRequest), a
 
 // @route POST /review/add  (header: Idempotency-Key)
 router.post("/add", requireUser(), reviewWriteLimiter, validate(newReview), async (req, res) => {
-  await onceForKey(req, res, "review", async () => ({
-    status: "success",
-    reviewID: await reviewService.addReview(req.body, req.user.id),
-  }));
+  await onceForKey(req, res, "review", async () => {
+    const timing = {};
+    const reviewID = await reviewService.addReview(req.body, req.user.id, timing);
+    // Shows up in the browser's devtools (Network -> Timing) to spot slow phases.
+    res.set("Server-Timing", Object.entries(timing).map(([k, ms]) => `${k};dur=${ms}`).join(", "));
+    res.set("Timing-Allow-Origin", config.FRONTEND_LINK);
+    return { status: "success", reviewID };
+  });
 });
 
 // @route GET /review/byuser -> the signed-in user's reviews
