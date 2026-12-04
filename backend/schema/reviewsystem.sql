@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS `Organization` (
   `address`   varchar(512)  DEFAULT NULL,
   `email`     varchar(255)  DEFAULT NULL,
   `website`   varchar(2048) DEFAULT NULL,
+  -- Totals of each person's CURRENT review (one per person; see the one-review rule). Derived
+  -- from the chain; scripts/recompute-ratings.js rebuilds them.
+  `ratingSum`   int unsigned NOT NULL DEFAULT 0,
+  `ratingCount` int unsigned NOT NULL DEFAULT 0,
   `createdAt` timestamp     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`orgID`),
   UNIQUE KEY `org_chain_unique` (`chainID`),

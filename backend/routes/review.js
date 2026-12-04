@@ -36,6 +36,11 @@ router.post("/add", requireUser(), reviewWriteLimiter, validate(newReview), asyn
   });
 });
 
+// @route GET /review/eligibility/:id -> { canReview, nextAllowedAt, current } for the signed-in user
+router.get("/eligibility/:id", requireUser(), validate(z.object({ id: entityId }), "params"), async (req, res) => {
+  res.json(await reviewService.getEligibility(req.validated.params.id, req.user.id));
+});
+
 // @route GET /review/byuser -> the signed-in user's reviews
 router.get("/byuser", requireUser(), async (req, res) => {
   res.json(await reviewService.getUserReviews(req.user.id));

@@ -36,12 +36,14 @@ const toMedia = (items) =>
   });
 
 /** Turns an on-chain review account (+ its verified IPFS document) into what the frontend renders. */
-async function present({ address, data }) {
+async function present({ address, data, author, current }) {
   const parsed = reviewDocument.safeParse(await ipfs.fetchVerifiedJson(data.contentCid));
   const doc = parsed.success ? parsed.data : null;
   return {
     reviewID: address, // the review's on-chain account address
     contentCid: data.contentCid, // lets anyone re-check the content against the chain
+    author, // the reviewer's pseudonymous on-chain account (groups a person's reviews)
+    current, // false: replaced by the same person's newer review; not counted in the rating
     rating: data.rating,
     time: new Date(Number(data.createdAt.toString()) * 1000).toISOString(),
     text: doc?.text ?? "",
@@ -73,6 +75,29 @@ async function checkMedia(input) {
   return items.map((m) => m.cid);
 }
 
+const formatDate = (date) =>
+  date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** One current review per person per place: refuse with a clear date while on cooldown. */
+function assertCanReview({ current, nextAllowedAt }) {
+  if (nextAllowedAt) {
+    const when = current ? `You reviewed this place on ${formatDate(current.createdAt)}. ` : "";
+    throw createError(409, `${when}You can post an updated review from ${formatDate(nextAllowedAt)}.`);
+  }
+}
+
+/** Whether the user can review an org now, and their current review of it if any. */
+export async function getEligibility(orgId, userId) {
+  const org = await orgService.findById(orgId);
+  if (!org) throw createError(404, "Organization not found");
+  const { current, nextAllowedAt } = await chain.reviewEligibility(org.chainID, userChainId(userId));
+  return {
+    canReview: !nextAllowedAt,
+    nextAllowedAt: nextAllowedAt?.toISOString() ?? null,
+    current: current && { reviewID: current.address, rating: current.rating, time: current.createdAt.toISOString() },
+  };
+}
+
 /**
  * `input` is validated by lib/validation.js#newReview. Returns the review's on-chain address.
  * `timing` (optional) receives each phase's duration in ms, for the Server-Timing header.
@@ -93,7 +118,11 @@ export async function addReview(input, userId, timing = {}) {
   const org = await orgService.findById(input.org);
   if (!org) throw createError(404, "Organization not found");
   const userChain = userChainId(userId);
-  const mediaCids = await timed("media", checkMedia(input));
+  const [mediaCids, eligibility] = await Promise.all([
+    timed("media", checkMedia(input)),
+    timed("eligibility", chain.reviewEligibility(org.chainID, userChain)),
+  ]);
+  assertCanReview(eligibility);
 
   const document = {
     schema: REVIEW_DOC_SCHEMA,
@@ -106,8 +135,20 @@ export async function addReview(input, userId, timing = {}) {
     timed("ipfs", ipfs.pinJson(document, `review-${org.orgID}`)),
     timed("accounts", chain.prepareAccounts(org.chainID, userChain)),
   ]);
-  const address = await timed("chain", chain.createReview(org.chainID, userChain, input.rating, contentCid));
+  let address;
+  try {
+    address = await timed("chain", chain.createReview(org.chainID, userChain, input.rating, contentCid));
+  } catch (err) {
+    // A parallel post by the same person can win the race; the program then refuses this one.
+    assertCanReview(await chain.reviewEligibility(org.chainID, userChain).catch(() => ({})));
+    throw err;
+  }
 
+  // Rating totals: swap out the person's previous current rating, if any. The chain is the source
+  // of truth; if this fails, scripts/recompute-ratings.js rebuilds the totals.
+  orgService
+    .applyRating(org.orgID, input.rating, eligibility.current?.rating ?? null)
+    .catch((err) => console.error("Rating totals update failed:", err.message));
   kv.del(orgCacheKey(org.orgID), userCacheKey(userId)).catch(() => {});
   // Asks Filebase to pin the media CIDs (a few small API calls; no file bytes through this
   // server). Does nothing while MEDIA_BACKUP is off. Never throws; failures are queued.

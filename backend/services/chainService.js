@@ -15,6 +15,12 @@ export const reviewPda = (orgAccount, index) =>
   pda([Buffer.from("review"), orgAccount.toBuffer(), u64le(index)]);
 export const userReviewPda = (userAccount, index) =>
   pda([Buffer.from("user_review"), userAccount.toBuffer(), u64le(index)]);
+export const userOrgPda = (userAccount, orgAccount) =>
+  pda([Buffer.from("user_org"), userAccount.toBuffer(), orgAccount.toBuffer()]);
+
+// Mirrors REVIEW_COOLDOWN_SECS in programs/starstone/src/lib.rs (the program enforces it; we check
+// first so people get a clear message instead of a failed transaction).
+export const REVIEW_COOLDOWN_SECS = 30 * 24 * 60 * 60;
 
 const admin = () => getProgram().provider.wallet.publicKey;
 
@@ -58,8 +64,31 @@ const accountExists = async (address) =>
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
+ * The person's current review of an org and when they may post the next one.
+ * Returns { current: { address, rating, createdAt } | null, nextAllowedAt: Date | null }.
+ */
+export async function reviewEligibility(orgChainId, userChainId) {
+  const record = await getProgram().account.userOrg.fetchNullable(
+    userOrgPda(userPda(userChainId), orgPda(orgChainId))
+  );
+  if (!record || record.reviewCount === 0) return { current: null, nextAllowedAt: null };
+  const latest = await getProgram().account.review.fetchNullable(record.latestReview);
+  const lastAt = Number(record.lastReviewAt.toString());
+  const next = new Date((lastAt + REVIEW_COOLDOWN_SECS) * 1000);
+  return {
+    current: latest && {
+      address: record.latestReview.toBase58(),
+      rating: latest.rating,
+      createdAt: new Date(lastAt * 1000),
+    },
+    nextAllowedAt: next > new Date() ? next : null,
+  };
+}
+
+/**
  * Writes a review (rating + IPFS CID of its content document). Creates the org/user accounts on
- * first use. Returns the review account's address.
+ * first use. Returns the review account's address. The program refuses a second review of the
+ * same org by the same person within REVIEW_COOLDOWN_SECS (callers check reviewEligibility first).
  *
  * Review addresses are derived from the org's and user's current review counts, so two writes
  * racing for the same org/user target the same slot and one fails. When a write fails, we check
@@ -79,7 +108,15 @@ export async function createReview(orgChainId, userChainId, rating, contentCid, 
     try {
       await getProgram()
         .methods.createReview(orgChainId, userChainId, rating, contentCid)
-        .accountsPartial({ config: configPda(), organization, user, review, userReview, admin: admin() })
+        .accountsPartial({
+          config: configPda(),
+          organization,
+          user,
+          review,
+          userReview,
+          userOrg: userOrgPda(user, organization),
+          admin: admin(),
+        })
         .rpc();
       return review;
     } catch (err) {
@@ -95,13 +132,17 @@ export async function createReview(orgChainId, userChainId, rating, contentCid, 
 
 const indexes = (count) => [...Array(Number(count)).keys()];
 
-/** Every review of an org, newest first: [{ address, data }]. Empty if it has none on-chain. */
+/**
+ * Every review of an org, newest first: [{ address, data, author, current }]. Empty if it has
+ * none on-chain. `author` is the reviewer's pseudonymous on-chain account; `current` is false for
+ * reviews the same person has since replaced (they stay visible but don't count in the rating).
+ */
 export async function fetchOrgReviews(orgChainId) {
   const org = await fetchOrg(orgChainId);
   if (!org) return [];
   const organization = orgPda(orgChainId);
   const addresses = indexes(org.reviewCount.toString()).map((i) => reviewPda(organization, i));
-  return withAddresses(addresses, await fetchMany("review", addresses)).reverse();
+  return markCurrent(withAddresses(addresses, await fetchMany("review", addresses))).then((r) => r.reverse());
 }
 
 /** Every review written by a user, newest first: [{ address, data }]. */
@@ -114,7 +155,25 @@ export async function fetchUserReviews(userChainId) {
     indexes(usr.reviewCount.toString()).map((i) => userReviewPda(user, i))
   );
   const addresses = pointers.filter(Boolean).map((p) => p.review);
-  return withAddresses(addresses, await fetchMany("review", addresses)).reverse();
+  return markCurrent(withAddresses(addresses, await fetchMany("review", addresses))).then((r) => r.reverse());
+}
+
+// Looks up each (author, org) pair's UserOrg record once and flags the reviews it doesn't point
+// at as earlier ones. Reviews from before the one-review rule have no record: they count as current.
+async function markCurrent(reviews) {
+  const pairs = [...new Set(reviews.map((r) => `${r.data.user.toBase58()}|${r.data.organization.toBase58()}`))];
+  const records = await fetchMany(
+    "userOrg",
+    pairs.map((p) => {
+      const [user, org] = p.split("|");
+      return userOrgPda(new PublicKey(user), new PublicKey(org));
+    })
+  );
+  const latestByPair = new Map(pairs.map((p, i) => [p, records[i]?.latestReview?.toBase58() ?? null]));
+  return reviews.map((r) => {
+    const latest = latestByPair.get(`${r.data.user.toBase58()}|${r.data.organization.toBase58()}`);
+    return { ...r, author: r.data.user.toBase58(), current: latest === null || latest === r.address };
+  });
 }
 
 // getMultipleAccounts accepts at most 100 addresses per call.

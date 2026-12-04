@@ -15,6 +15,9 @@ declare_id!("9uhrARiH4dD8xjqhZKMLBtppcrqNvQ5Qgv1VdUoda7Fy");
 pub const MAX_ID_LEN: usize = 32;
 /// CIDv0 is 46 chars and CIDv1 base32 is ~59; 64 leaves headroom.
 pub const MAX_CID_LEN: usize = 64;
+/// One current review per person per organization: a new review for the same organization is
+/// accepted only this long after the person's previous one, and then becomes their current one.
+pub const REVIEW_COOLDOWN_SECS: i64 = 30 * 24 * 60 * 60;
 
 #[program]
 pub mod starstone {
@@ -66,6 +69,18 @@ pub mod starstone {
             StarstoneError::InvalidContent
         );
 
+        let now = Clock::get()?.unix_timestamp;
+        let user_org = &mut ctx.accounts.user_org;
+        let previous_review = if user_org.review_count > 0 {
+            require!(
+                now >= user_org.last_review_at.checked_add(REVIEW_COOLDOWN_SECS).ok_or(StarstoneError::Overflow)?,
+                StarstoneError::ReviewTooSoon
+            );
+            Some(user_org.latest_review)
+        } else {
+            None
+        };
+
         let organization = &mut ctx.accounts.organization;
         let user = &mut ctx.accounts.user;
         let org_index = organization.review_count;
@@ -76,7 +91,7 @@ pub mod starstone {
         review.user = user.key();
         review.rating = rating;
         review.content_cid = content_cid;
-        review.created_at = Clock::get()?.unix_timestamp;
+        review.created_at = now;
         review.org_index = org_index;
         review.bump = ctx.bumps.review;
 
@@ -87,12 +102,19 @@ pub mod starstone {
         organization.review_count = org_index.checked_add(1).ok_or(StarstoneError::Overflow)?;
         user.review_count = user_index.checked_add(1).ok_or(StarstoneError::Overflow)?;
 
+        // This review is now the person's current review of this organization.
+        user_org.latest_review = review.key();
+        user_org.last_review_at = now;
+        user_org.review_count = user_org.review_count.checked_add(1).ok_or(StarstoneError::Overflow)?;
+        user_org.bump = ctx.bumps.user_org;
+
         emit!(ReviewCreated {
             review: review.key(),
             organization: review.organization,
             user: review.user,
             rating,
             created_at: review.created_at,
+            previous_review,
         });
         Ok(())
     }
@@ -191,6 +213,16 @@ pub struct CreateReview<'info> {
         bump
     )]
     pub user_review: Account<'info, UserReview>,
+    /// The person's current review of this organization and when they posted it (enforces the
+    /// cooldown). Created with their first review of the organization.
+    #[account(
+        init_if_needed,
+        payer = admin,
+        space = 8 + UserOrg::INIT_SPACE,
+        seeds = [b"user_org", user.key().as_ref(), organization.key().as_ref()],
+        bump
+    )]
+    pub user_org: Account<'info, UserOrg>,
     #[account(mut)]
     pub admin: Signer<'info>,
     pub system_program: Program<'info, System>,
@@ -248,6 +280,17 @@ pub struct UserReview {
     pub bump: u8,
 }
 
+/// One per (user, organization): which review is the person's current one. Earlier reviews stay
+/// on-chain and visible; only `latest_review` counts toward the organization's rating.
+#[account]
+#[derive(InitSpace)]
+pub struct UserOrg {
+    pub latest_review: Pubkey,
+    pub last_review_at: i64,
+    pub review_count: u32,
+    pub bump: u8,
+}
+
 #[event]
 pub struct ReviewCreated {
     pub review: Pubkey,
@@ -255,6 +298,8 @@ pub struct ReviewCreated {
     pub user: Pubkey,
     pub rating: u8,
     pub created_at: i64,
+    /// The person's previous current review of this organization, now superseded.
+    pub previous_review: Option<Pubkey>,
 }
 
 #[error_code]
@@ -269,4 +314,6 @@ pub enum StarstoneError {
     InvalidId,
     #[msg("Review counter overflow")]
     Overflow,
+    #[msg("You can post a new review of this organization 30 days after your previous one")]
+    ReviewTooSoon,
 }

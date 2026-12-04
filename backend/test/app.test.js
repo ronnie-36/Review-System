@@ -58,6 +58,11 @@ test("writing a review requires login", async () => {
   assert.equal(res.status, 401);
 });
 
+test("review eligibility requires login", async () => {
+  const res = await request(app).get("/review/eligibility/V1StGXR8_Z5jdHi6B-myT");
+  assert.equal(res.status, 401);
+});
+
 test("my reviews requires login", async () => {
   const res = await request(app).get("/review/byuser");
   assert.equal(res.status, 401);
