@@ -46,8 +46,16 @@ test("fetchVerifiedJson skips a gateway serving tampered content and uses the ne
     assert.deepEqual(await fetchVerifiedJson(cid), doc);
     assert.deepEqual(hits, [bad, ok]); // tried in order, tampered one rejected
 
+    // Verified documents are cached by CID (content can't change): no gateway is asked again.
+    assert.deepEqual(await fetchVerifiedJson(cid), doc);
+    assert.equal(hits.length, 2);
+
+    // A document that fails verification is never cached.
+    const forgedCid = (await rawCid(enc({ other: true }))).toString();
     config.ipfsGateways = [config.ipfsGateways[0]]; // only the tampered gateway left
-    assert.equal(await fetchVerifiedJson(cid), null);
+    assert.equal(await fetchVerifiedJson(forgedCid), null);
+    assert.equal(await fetchVerifiedJson(forgedCid), null);
+    assert.equal(hits.length, 4, "unverifiable content is retried, not cached");
   } finally {
     config.ipfsGateways = saved;
     bad.close();

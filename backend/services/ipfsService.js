@@ -71,12 +71,28 @@ async function fetchVerifiedBytes(cidString, { gateways = gatewayUrls(cidString)
   return null;
 }
 
+// A CID is a fingerprint of its content, so the document behind it can never change: once
+// verified, it can be cached for as long as we like. Only verified bytes are ever cached.
+const DOC_CACHE_SECONDS = 30 * 24 * 60 * 60;
+const docCacheKey = (cid) => `cache:doc:${cid}`;
+
+const cacheDocument = (cid, text) => kv.set(docCacheKey(cid), text, DOC_CACHE_SECONDS).catch(() => {});
+
 /** Fetches a review document and returns the parsed JSON, or null if it can't be verified. */
 export async function fetchVerifiedJson(cidString) {
+  try {
+    const hit = await kv.get(docCacheKey(cidString));
+    if (hit) return JSON.parse(hit);
+  } catch {
+    // cache unavailable: fall through to the gateways
+  }
   const bytes = await fetchVerifiedBytes(cidString);
   if (!bytes) return null;
   try {
-    return JSON.parse(new TextDecoder().decode(bytes));
+    const text = new TextDecoder().decode(bytes);
+    const parsed = JSON.parse(text);
+    cacheDocument(cidString, text);
+    return parsed;
   } catch {
     return null;
   }
@@ -196,6 +212,10 @@ export async function pinJson(document, name) {
     }),
     filebaseImportCar(cid, [{ cid, bytes }]),
   ]);
+  // We hold the exact bytes, so the first read after posting needn't touch IPFS.
+  if (pinata.status === "fulfilled" || filebase.status === "fulfilled") {
+    cacheDocument(cid.toString(), new TextDecoder().decode(bytes));
+  }
   if (pinata.status === "rejected" && filebase.status === "rejected") {
     console.error("IPFS: both providers failed:", pinata.reason?.message, "|", filebase.reason?.message);
     throw createError(503, "Couldn't save the review right now. Please try again in a minute.");
