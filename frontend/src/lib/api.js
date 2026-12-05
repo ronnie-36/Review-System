@@ -76,6 +76,8 @@ export const reviews = {
   /** One page, newest first: { reviews, nextBefore }. */
   byOrg: (orgId, { before, limit = 10 } = {}) => api(`review/byorg/${encodeURIComponent(orgId)}${qs({ before, limit })}`),
   mine: ({ before, limit = 10 } = {}) => api(`review/byuser${qs({ before, limit })}`),
+  /** Content check of the text before anything is uploaded; throws with what to change. */
+  check: (text, captions) => api("review/check", { method: "POST", body: { text, captions } }),
   /** { canReview, nextAllowedAt, current } for the signed-in user. */
   eligibility: (orgId) => api(`review/eligibility/${encodeURIComponent(orgId)}`),
   post: (review, idempotencyKey) =>

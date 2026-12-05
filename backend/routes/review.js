@@ -3,10 +3,11 @@ import config from "../config/env.js";
 import { z } from "zod";
 import { requireUser } from "../middleware/auth.js";
 import { validate } from "../middleware/errors.js";
-import { reviewWriteLimiter, uploadLimiter } from "../middleware/rateLimits.js";
+import { contentCheckLimiter, reviewWriteLimiter, uploadLimiter } from "../middleware/rateLimits.js";
 import { onceForKey } from "../lib/idempotency.js";
-import { entityId, MEDIA_RULES, mediaKindOf, newReview, pageQuery, uploadRequest } from "../lib/validation.js";
+import { entityId, MEDIA_RULES, mediaKindOf, newReview, pageQuery, reviewTextCheck, uploadRequest } from "../lib/validation.js";
 import * as ipfs from "../services/ipfsService.js";
+import * as moderation from "../services/moderationService.js";
 import * as reviewService from "../services/reviewService.js";
 
 const router = express.Router();
@@ -22,6 +23,13 @@ router.post("/uploads", requireUser(), uploadLimiter, validate(uploadRequest), a
     })
   );
   res.json({ status: "success", uploads });
+});
+
+// @route POST /review/check {text, captions} -> {ok: true}, or 422 with what to change.
+// The same checks run again on POST /review/add; this one just answers before media is uploaded.
+router.post("/check", requireUser(), contentCheckLimiter, validate(reviewTextCheck), async (req, res) => {
+  await moderation.checkText([req.body.text, ...req.body.captions]);
+  res.json({ ok: true });
 });
 
 // @route POST /review/add  (header: Idempotency-Key)

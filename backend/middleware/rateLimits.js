@@ -78,3 +78,14 @@ export const uploadLimiter = limiter({
   keyGenerator: byUserOrIp,
   failClosed: true,
 });
+
+// Content checks before uploading (POST /review/check); the text check is a paid API past its
+// free tier.
+export const contentCheckLimiter = limiter({
+  name: "check",
+  windowMinutes: 15,
+  limit: 60,
+  message: TRY_LATER,
+  keyGenerator: byUserOrIp,
+  failClosed: true,
+});
