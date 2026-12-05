@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import ProfileCard from "../components/ProfileCard.jsx";
+import InfoPanel from "../components/InfoPanel.jsx";
 import ReviewCard from "../components/ReviewCard.jsx";
 import TopBar from "../components/TopBar.jsx";
 import Spinner, { LoadingPage } from "../components/Spinner.jsx";
@@ -90,10 +91,9 @@ export default function MyReviews() {
           )}
         </section>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <aside className="side">
         <ProfileCard />
-        <aside className="card-soft" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <h2 style={{ fontSize: 18 }}>Your identity stays private</h2>
+        <InfoPanel title="Your identity stays private" hint="Your name and number never show">
           <p className="small" style={{ margin: 0, color: "var(--text-2)" }}>
             Other people see your reviews with your username or generated name, never your real name or number. On-chain, your reviews are signed by a random-looking ID that can't be traced back to you.
           </p>
@@ -101,8 +101,8 @@ export default function MyReviews() {
             Changed your mind about a place? You can post an updated review 30 days after your last one. Your new review replaces your earlier rating, and the earlier one stays visible.
           </p>
           {list && list.length > 0 && <p className="small muted" style={{ margin: 0 }}>{counted} of these count toward a place's rating.</p>}
+        </InfoPanel>
         </aside>
-        </div>
       </div>
     </div>
   );

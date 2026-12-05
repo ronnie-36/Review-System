@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import TopBar from "../components/TopBar.jsx";
+import InfoPanel from "../components/InfoPanel.jsx";
 import Spinner, { LoadingPage } from "../components/Spinner.jsx";
 import { moderation } from "../lib/api.js";
 import { explorerUrl, formatDate, shortAddress } from "../lib/format.js";
@@ -115,9 +116,8 @@ export default function ModerationLog() {
           {loadingMore && <Spinner label="Loading more" />}
         </section>
 
-        <aside style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div className="card-soft" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <h2 style={{ fontSize: 18 }}>When a review is hidden</h2>
+        <aside className="side">
+          <InfoPanel title="When a review is hidden" hint="Only for 5 rules">
             <p className="small" style={{ margin: 0 }}>Only when it breaks one of these rules:</p>
             <ul className="rules-list">
               {Object.values(REPORT_REASONS).map((r) => <li key={r}>{r}</li>)}
@@ -128,13 +128,12 @@ export default function ModerationLog() {
             <p className="small" style={{ margin: 0 }}>
               In serious cases, like someone's phone number or illegal content, Starstone also deletes its own stored copies of the text and media. That's shown here as "Copies deleted".
             </p>
-          </div>
-          <div className="card-soft" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <h2 style={{ fontSize: 18 }}>What never happens</h2>
+          </InfoPanel>
+          <InfoPanel title="What never happens">
             <ul className="rules-list">
               {NEVER.map((r) => <li key={r}>{r}</li>)}
             </ul>
-          </div>
+          </InfoPanel>
         </aside>
       </div>
     </div>

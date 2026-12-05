@@ -119,3 +119,7 @@ target/
 .anchor/
 test-ledger/
 .surfpool/
+
+# Local test chain (backend/scripts/localnet.sh) and its seed manifest
+/.localnet/
+/.localnet.log

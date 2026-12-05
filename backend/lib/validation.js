@@ -140,6 +140,15 @@ export const pageQuery = z.object({
   before: z.coerce.number().int().min(1).optional(),
 });
 
+// A place's review list: pageQuery plus an optional star filter and sort. Filtered or re-sorted
+// lists use `offset` (from nextOffset) instead of `before`.
+export const REVIEW_SORTS = ["newest", "oldest", "highest", "lowest"];
+export const orgReviewQuery = pageQuery.extend({
+  rating: z.coerce.number().int().min(1).max(5).optional(),
+  sort: z.enum(REVIEW_SORTS).default("newest"),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
 // ?lat=..&lng=..&radiusKm=.. for places near a point.
 export const nearbyQuery = z.object({
   lat: z.coerce.number().min(-90).max(90),

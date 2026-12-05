@@ -44,7 +44,7 @@ export const otpSendIpLimiter = limiter({
 export const otpSendPhoneLimiter = limiter({
   name: "otp-phone",
   windowMinutes: 60,
-  limit: 3,
+  limit: 5,
   message: "Too many codes sent to this number. Try again in an hour.",
   keyGenerator: (req) => (typeof req.body?.phone === "string" ? `phone:${req.body.phone.trim()}` : byIp(req)),
   failClosed: true,
