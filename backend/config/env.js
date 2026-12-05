@@ -65,6 +65,18 @@ const schema = z.object({
   // Every document fetched is checked against its CID, so untrusted gateways are safe here.
   IPFS_EXTRA_GATEWAYS: z.string().optional(),
 
+  // Content checks before a review is recorded (see services/moderationService.js). Personal
+  // details (phone numbers, emails, ID numbers) are always refused, locally and for free.
+  // "google": Cloud Natural Language moderateText (text), Cloud Vision SafeSearch (photos, and
+  // a few random frames of each video, extracted with ffmpeg). Each needs its API enabled on the key.
+  MODERATION_TEXT: z.enum(["off", "google"]).default("off"),
+  MODERATION_IMAGES: z.enum(["off", "google"]).default("off"),
+  MODERATION_VIDEOS: z.enum(["off", "google"]).default("off"),
+  // Defaults to GOOGLE_API_KEY. The key needs Cloud Natural Language API / Cloud Vision API.
+  GOOGLE_MODERATION_API_KEY: z.string().min(1).optional(),
+  FFMPEG_PATH: z.string().default("ffmpeg"),
+  FFPROBE_PATH: z.string().default("ffprobe"),
+
   // Shared rate-limit counters, idempotency keys and caches. Required in production; without it
   // (local dev, tests) everything falls back to per-process memory.
   REDIS_URL: z.string().regex(/^rediss?:\/\//, "REDIS_URL must start with redis:// or rediss://").optional(),

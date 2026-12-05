@@ -43,6 +43,12 @@ export const newReview = z.strictObject({
   audios: mediaList,
 });
 
+// POST /review/check: the text of a review about to be posted, checked before media uploads.
+export const reviewTextCheck = z.strictObject({
+  text: z.string().max(REVIEW_TEXT_MAX).default(""),
+  captions: z.array(z.string().max(CAPTION_MAX)).max(15).default([]),
+});
+
 // The JSON document stored on IPFS for each review (re-validated when read back).
 export const REVIEW_DOC_SCHEMA = "starstone.review/1";
 export const reviewDocument = z.object({

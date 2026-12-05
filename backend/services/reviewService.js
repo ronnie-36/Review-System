@@ -3,6 +3,7 @@ import { kv } from "../config/redis.js";
 import { MEDIA_RULES, mediaKindOf, REVIEW_DOC_SCHEMA, reviewDocument } from "../lib/validation.js";
 import { userChainId } from "./chainId.js";
 import * as chain from "./chainService.js";
+import * as moderation from "./moderationService.js";
 import * as ipfs from "./ipfsService.js";
 import * as orgService from "./orgService.js";
 
@@ -134,11 +135,15 @@ export async function addReview(input, userId, timing = {}) {
   const org = await orgService.findById(input.org);
   if (!org) throw createError(404, "Organization not found");
   const userChain = userChainId(userId);
+  const captions = ["images", "videos", "audios"].flatMap((kind) => input[kind].map((m) => m.caption));
   const [mediaCids, eligibility] = await Promise.all([
     timed("media", checkMedia(input)),
     timed("eligibility", chain.reviewEligibility(org.chainID, userChain)),
+    timed("moderation", moderation.checkText([input.text, ...captions])),
   ]);
   assertCanReview(eligibility);
+  // Photos and video frames only once they're confirmed to be ours (no paid checks on junk).
+  await timed("mediaCheck", moderation.checkMedia(input));
 
   const document = {
     schema: REVIEW_DOC_SCHEMA,
