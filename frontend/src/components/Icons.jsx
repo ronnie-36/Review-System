@@ -11,10 +11,10 @@ export const LocateIcon = ({ size = 20 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" {...base}><circle cx="12" cy="12" r="4" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></svg>
 );
 export const ShieldIcon = ({ size = 26 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" {...base} stroke="#00766e" style={{ flex: "none" }}><path d="M12 3l7 3v6c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6z" /><path d="M8.5 12l2.5 2.5 4.5-5" /></svg>
+  <svg width={size} height={size} viewBox="0 0 24 24" {...base} style={{ flex: "none", stroke: "var(--teal)" }}><path d="M12 3l7 3v6c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6z" /><path d="M8.5 12l2.5 2.5 4.5-5" /></svg>
 );
 export const InfoIcon = ({ size = 20 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" {...base} stroke="#00766e" style={{ flex: "none", marginTop: 2 }}><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16h.01" /></svg>
+  <svg width={size} height={size} viewBox="0 0 24 24" {...base} style={{ flex: "none", marginTop: 2, stroke: "var(--teal)" }}><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16h.01" /></svg>
 );
 export const CloseIcon = ({ size = 16 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" {...base} strokeWidth={2.4}><path d="M6 6l12 12M18 6L6 18" /></svg>

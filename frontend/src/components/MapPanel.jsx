@@ -75,7 +75,7 @@ function TrustCard() {
  * - Google's place search and point-of-interest clicks call onSelect({ orgID?, placeId, name, address, location }).
  * - `focus` = { center, zoom } pans there when it changes; `selectedOrgId` highlights a chip.
  */
-export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect, onNearby, locateOnLoad = false }) {
+export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect, onNearby, locateOnLoad = false, colorScheme = "light" }) {
   const canvasRef = useRef(null);
   const mapRef = useRef(null);
   const libsRef = useRef(null);
@@ -115,6 +115,8 @@ export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect
         center: latest.current.focus?.center ?? DEFAULT_CENTER,
         zoom: latest.current.focus?.zoom ?? DEFAULT_ZOOM,
         mapId: MAP_ID,
+        // Set once per map: MapLayout recreates the map when the theme changes.
+        colorScheme: colorScheme === "dark" ? core.ColorScheme.DARK : core.ColorScheme.LIGHT,
         disableDefaultUI: true,
         zoomControl: true,
         zoomControlOptions: { position: core.ControlPosition.RIGHT_BOTTOM },
