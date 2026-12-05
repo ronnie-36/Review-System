@@ -195,6 +195,23 @@ export async function fetchAuthorReviewPage(user, { before, limit = Infinity } =
   return { reviews: await markCurrent(withAddresses(addresses, await fetchMany("review", addresses))), nextBefore, count };
 }
 
+/** One review by its address ({ address, data, author, current }), or null if there's none there. */
+export async function fetchReview(address) {
+  let key, data;
+  try {
+    key = new PublicKey(address);
+  } catch {
+    return null;
+  }
+  try {
+    data = await getProgram().account.review.fetchNullable(key);
+  } catch (err) {
+    if (/discriminator|deserializ/i.test(err.message)) return null; // a different kind of account
+    throw err;
+  }
+  return data ? (await markCurrent([{ address, data }]))[0] : null;
+}
+
 /** Every review written by a user, newest first. */
 export const fetchUserReviews = async (userChainId) => (await fetchUserReviewPage(userChainId)).reviews;
 

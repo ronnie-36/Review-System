@@ -165,3 +165,28 @@ export const username = z
 export const usernameBody = z.strictObject({ username: username.nullable() });
 // A public author address (base58 Solana address).
 export const authorAddress = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "Invalid address");
+
+// --- Reports ------------------------------------------------------------------------------------
+// The only reasons a review can be hidden. Disagreeing with a review, or it being negative, is not
+// one of them. Kept in sync with frontend/src/lib/reports.js (a test checks).
+export const REPORT_REASONS = {
+  personal: "Shares someone's personal details",
+  sexual: "Sexual content",
+  hate: "Hate, harassment or threats",
+  illegal: "Illegal content",
+  spam: "Spam or not about this place",
+};
+export const reportReason = z.enum(Object.keys(REPORT_REASONS), { message: "Choose a reason" });
+// POST /review/report
+export const reportBody = z.strictObject({
+  review: authorAddress, // an on-chain address, same format
+  reason: reportReason,
+  note: z.string().trim().max(300, "Keep the note under 300 characters").default(""),
+});
+// POST /admin/decide. The note is public.
+export const decisionBody = z.strictObject({
+  review: authorAddress,
+  action: z.enum(["hide", "restore", "keep", "remove"]),
+  reason: reportReason.optional(),
+  note: z.string().trim().min(1, "Write a public note explaining the decision").max(500, "Keep the note under 500 characters"),
+});

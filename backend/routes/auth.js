@@ -3,10 +3,11 @@ import createError from "http-errors";
 import { nanoid } from "nanoid";
 import config from "../config/env.js";
 import passport from "../middleware/passport.js";
-import { clearSessionCookie, requireUser, setSessionCookie } from "../middleware/auth.js";
+import { clearSessionCookie, isAdmin, requireUser, setSessionCookie } from "../middleware/auth.js";
 import { validate } from "../middleware/errors.js";
 import { otpSendIpLimiter, otpSendPhoneLimiter, otpVerifyLimiter } from "../middleware/rateLimits.js";
 import { sendOtpBody, verifyOtpBody } from "../lib/validation.js";
+import * as reviewService from "../services/reviewService.js";
 import * as userService from "../services/userService.js";
 import * as verifyPhoneService from "../services/verifyPhoneService.js";
 
@@ -95,8 +96,10 @@ router.post("/logout", (req, res) => {
 });
 
 // @route GET /auth/check -> the signed-in user's profile, or 401
-router.get("/check", requireUser({ allowWithoutPhone: true }), (req, res) => {
-  res.json(userService.toPublicProfile(req.user));
+// authorAddress: the user's public author account (to tell their own reviews apart).
+router.get("/check", requireUser({ allowWithoutPhone: true }), async (req, res) => {
+  const { address } = await reviewService.getMyProfile(req.user);
+  res.json({ ...userService.toPublicProfile(req.user), authorAddress: address, isAdmin: isAdmin(req.user) });
 });
 
 export default router;

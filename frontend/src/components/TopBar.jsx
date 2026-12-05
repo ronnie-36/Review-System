@@ -68,7 +68,7 @@ export const MenuIcon = ({ size = 22 }) => (
 /** Phone navigation: a sheet that slides in from the right (a modal <dialog>). */
 export function NavDrawer({ open, onClose }) {
   const ref = useRef(null);
-  const { signedIn, needsPhone, loading, user, signInTo, signOut, pathname } = useNav();
+  const { signedIn, needsPhone, loading, user, isAdmin, signInTo, signOut, pathname } = useNav();
 
   useEffect(() => {
     const dialog = ref.current;
@@ -103,6 +103,8 @@ export function NavDrawer({ open, onClose }) {
         <nav className="drawer-links" aria-label="Main">
           <NavLink to="/" end onClick={onClose}>Explore map</NavLink>
           {signedIn && <NavLink to="/me" onClick={onClose}>My reviews</NavLink>}
+          <NavLink to="/moderation" onClick={onClose}>Moderation log</NavLink>
+          {isAdmin && <NavLink to="/admin" onClick={onClose}>Admin</NavLink>}
         </nav>
         <div className="drawer-appearance">
           <span className="drawer-label">Appearance</span>
@@ -143,7 +145,7 @@ export function MenuButton({ className = "menu-button" }) {
  * the links fold into a menu button; next to the map the whole row hides (the map has the button).
  */
 export default function TopBar({ brand = false }) {
-  const { signedIn, loading, needsPhone, signInTo, signOut } = useNav();
+  const { signedIn, loading, needsPhone, isAdmin, signInTo, signOut } = useNav();
   return (
     <header className={`topbar${brand ? "" : " topbar-map"}`}>
       {brand && (
@@ -157,6 +159,7 @@ export default function TopBar({ brand = false }) {
         <ThemeToggle />
         <NavLink to="/" end className="navlink">Explore map</NavLink>
         {signedIn && <NavLink to="/me" className="navlink">My reviews</NavLink>}
+        {isAdmin && <NavLink to="/admin" className="navlink">Admin</NavLink>}
         {!loading && !signedIn && (
           <Link to={signInTo} className="btn btn-outline-light">{needsPhone ? "Finish signing in" : "Sign in"}</Link>
         )}

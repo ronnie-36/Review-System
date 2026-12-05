@@ -45,6 +45,15 @@ export async function loadUser(req, res, next) {
   }
 }
 
+/** Whether a user can moderate (their verified phone is in ADMIN_PHONES). */
+export const isAdmin = (user) => Boolean(user?.phone) && config.adminPhones.includes(user.phone);
+
+/** Requires an admin. Everyone else gets a plain 404, so the admin API doesn't advertise itself. */
+export const requireAdmin = () => (req, res, next) => {
+  if (!isAdmin(req.user)) return next(createError(404, "Not found"));
+  next();
+};
+
 /** Requires a signed-in user. Unless `allowWithoutPhone`, the account must have a verified phone. */
 export const requireUser =
   ({ allowWithoutPhone = false } = {}) =>

@@ -89,3 +89,12 @@ export const contentCheckLimiter = limiter({
   keyGenerator: byUserOrIp,
   failClosed: true,
 });
+
+// Reports (POST /review/report): enough for real use, not for flooding the queue.
+export const reportLimiter = limiter({
+  name: "report",
+  windowMinutes: 60,
+  limit: 20,
+  message: "You've sent a lot of reports recently. Try again in an hour.",
+  keyGenerator: byUserOrIp,
+});

@@ -7,6 +7,7 @@ import * as chain from "./chainService.js";
 import * as moderation from "./moderationService.js";
 import * as ipfs from "./ipfsService.js";
 import * as orgService from "./orgService.js";
+import * as reportService from "./reportService.js";
 import * as userService from "./userService.js";
 
 // Review lists can be cached for a while: only this backend can write reviews (the program is
@@ -31,10 +32,13 @@ const bumpVersions = (orgId, userId) =>
     kv.incr(versionKey("author", chain.userPda(userChainId(userId)).toBase58())),
   ]).catch(() => {});
 
-// Usernames are added after the cache, so a new or changed username shows up at once.
+// Usernames and hides are added after the cache, so changes to them show up at once.
 async function withAuthorNames(page) {
-  const names = await userService.usernamesByAuthor(page.reviews.map((r) => r.author));
-  return { ...page, reviews: page.reviews.map((r) => ({ ...r, authorName: names.get(r.author) ?? null })) };
+  const [names, reviews] = await Promise.all([
+    userService.usernamesByAuthor(page.reviews.map((r) => r.author)),
+    reportService.withHides(page.reviews),
+  ]);
+  return { ...page, reviews: reviews.map((r) => ({ ...r, authorName: names.get(r.author) ?? null })) };
 }
 
 // The cache is an optimisation: if Redis is down, read and write straight through.
@@ -64,10 +68,14 @@ const toMedia = (items) =>
     return { cid: m.cid, url: urls[0], urls, caption: m.caption };
   });
 
-/** Turns an on-chain review account (+ its verified IPFS document) into what the frontend renders. */
-async function present({ address, data, author, current }) {
-  const parsed = reviewDocument.safeParse(await ipfs.fetchVerifiedJson(data.contentCid));
-  const doc = parsed.success ? parsed.data : null;
+/**
+ * Turns an on-chain review account (+ its verified IPFS document) into what the frontend renders.
+ * Documents whose stored copies were deleted (`removed`) aren't fetched; they're shown hidden.
+ */
+async function present({ address, data, author, current }, removed = new Set()) {
+  const gone = removed.has(address);
+  const parsed = gone ? null : reviewDocument.safeParse(await ipfs.fetchVerifiedJson(data.contentCid));
+  const doc = parsed?.success ? parsed.data : null;
   return {
     reviewID: address, // the review's on-chain account address
     contentCid: data.contentCid, // lets anyone re-check the content against the chain
@@ -76,7 +84,7 @@ async function present({ address, data, author, current }) {
     rating: data.rating,
     time: new Date(Number(data.createdAt.toString()) * 1000).toISOString(),
     text: doc?.text ?? "",
-    contentUnavailable: doc === null,
+    contentUnavailable: doc === null && !gone,
     images: toMedia(doc?.images ?? []),
     videos: toMedia(doc?.videos ?? []),
     audios: toMedia(doc?.audios ?? []),
@@ -198,17 +206,22 @@ export async function getOrgReviewPage(orgId, { before, limit }) {
   if (!org) throw createError(404, "Organization not found");
   const page = await cachedPage("org", orgId, `${before ?? "first"}:${limit}`, async () => {
     const page = await chain.fetchOrgReviewPage(org.chainID, { before, limit });
-    return { reviews: await Promise.all(page.reviews.map(present)), nextBefore: page.nextBefore };
+    return { reviews: await presentAll(page.reviews), nextBefore: page.nextBefore };
   });
   return withAuthorNames(page);
+}
+
+// Presents a page of on-chain reviews (skipping documents whose copies were deleted).
+async function presentAll(reviews) {
+  const removed = await reportService.removedReviews(reviews.map((r) => r.address));
+  return Promise.all(reviews.map((r) => present(r, removed)));
 }
 
 // Each review with the org it's about (a user's or an author's list).
 async function withOrgs(page) {
   const orgs = await orgService.findByChainAddresses([...new Set(page.reviews.map((r) => r.data.organization.toBase58()))]);
-  const reviews = await Promise.all(
-    page.reviews.map(async (r) => ({ ...(orgs.get(r.data.organization.toBase58()) ?? {}), ...(await present(r)) }))
-  );
+  const presented = await presentAll(page.reviews);
+  const reviews = page.reviews.map((r, i) => ({ ...(orgs.get(r.data.organization.toBase58()) ?? {}), ...presented[i] }));
   return { reviews, nextBefore: page.nextBefore };
 }
 
@@ -223,16 +236,14 @@ export async function getAuthorPage(address, { before, limit }) {
   } catch {
     throw createError(404, "We couldn't find that profile.");
   }
-  const [page, names] = await Promise.all([
-    cachedPage("author", address, `${before ?? "first"}:${limit}`, async () => {
-      const page = await chain.fetchAuthorReviewPage(author, { before, limit });
-      return { ...(await withOrgs(page)), reviewCount: page.count };
-    }),
-    userService.usernamesByAuthor([address]),
-  ]);
-  if (!page.reviewCount && !names.get(address)) throw createError(404, "We couldn't find that profile.");
-  const username = names.get(address) ?? null;
-  return { address, username, ...page, reviews: page.reviews.map((r) => ({ ...r, authorName: username })) };
+  const page = await cachedPage("author", address, `${before ?? "first"}:${limit}`, async () => {
+    const page = await chain.fetchAuthorReviewPage(author, { before, limit });
+    return { ...(await withOrgs(page)), reviewCount: page.count };
+  });
+  const named = await withAuthorNames(page);
+  const username = (await userService.usernamesByAuthor([address])).get(address) ?? null;
+  if (!page.reviewCount && !username) throw createError(404, "We couldn't find that profile.");
+  return { address, username, ...named };
 }
 
 /** The signed-in user's public identity: their author address and username. */
@@ -253,17 +264,7 @@ export async function setMyUsername(user, username) {
 /** One page of a user's reviews, newest first, each with the org it's about. */
 export async function getUserReviewPage(userId, { before, limit }) {
   const page = await cachedPage("user", userId, `${before ?? "first"}:${limit}`, async () => {
-    const page = await chain.fetchUserReviewPage(userChainId(userId), { before, limit });
-    const orgs = await orgService.findByChainAddresses([
-      ...new Set(page.reviews.map((r) => r.data.organization.toBase58())),
-    ]);
-    const reviews = await Promise.all(
-      page.reviews.map(async (r) => ({
-        ...(orgs.get(r.data.organization.toBase58()) ?? {}),
-        ...(await present(r)),
-      }))
-    );
-    return { reviews, nextBefore: page.nextBefore };
+    return withOrgs(await chain.fetchUserReviewPage(userChainId(userId), { before, limit }));
   });
   return withAuthorNames(page);
 }

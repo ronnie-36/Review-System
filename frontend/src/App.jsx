@@ -14,6 +14,8 @@ const SignIn = lazy(() => import("./pages/SignIn.jsx"));
 const WriteReview = lazy(() => import("./pages/WriteReview.jsx"));
 const MyReviews = lazy(() => import("./pages/MyReviews.jsx"));
 const Profile = lazy(() => import("./pages/Profile.jsx"));
+const ModerationLog = lazy(() => import("./pages/ModerationLog.jsx"));
+const Admin = lazy(() => import("./pages/Admin.jsx"));
 
 // After Google sign-in the backend redirects to "/"; continue to where the person was going.
 function ResumeAfterSignIn() {
@@ -44,6 +46,8 @@ export default function App() {
         <Route path="/addphone" element={<SignIn mode="addPhone" />} />
         <Route path="/me" element={<MyReviews />} />
         <Route path="/u/:address" element={<Profile />} />
+        <Route path="/moderation" element={<ModerationLog />} />
+        <Route path="/admin" element={<Admin />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
       </Suspense>

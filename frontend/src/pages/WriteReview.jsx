@@ -131,7 +131,7 @@ export default function WriteReview() {
         <div className="card-soft before-post">
           <h2 style={{ fontSize: 16 }}>Before you post</h2>
           <ul>
-            <li><strong>Follow the rules.</strong> No sexual content, hate, threats or illegal content. Reviews are checked before they're posted.</li>
+            <li><strong>Follow the rules.</strong> No sexual content, hate, threats or illegal content. Reviews are checked before they're posted, and one that breaks the rules can be hidden after a report (it's <Link to="/moderation">logged publicly</Link>).</li>
             <li><strong>It's permanent.</strong> Once recorded on-chain, a review can't be edited or deleted, even by you.</li>
             <li><strong>One current review per place.</strong> You can post an updated review 30 days after your last one. It replaces your rating; the earlier review stays visible, marked as earlier.</li>
             <li><strong>Leave out personal details.</strong> No names, phone numbers or ID numbers, yours or anyone else's.</li>
