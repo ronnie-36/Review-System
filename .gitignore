@@ -71,6 +71,9 @@ web_modules/
 # dotenv environment variables file
 .env
 .env.test
+# Production values (never committed; the deploy uploads them to Secret Manager)
+.env.production
+.env.*.local
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache
