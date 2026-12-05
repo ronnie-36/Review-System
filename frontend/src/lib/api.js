@@ -84,6 +84,16 @@ export const reviews = {
     api("review/add", { method: "POST", body: review, headers: { "Idempotency-Key": idempotencyKey } }),
 };
 
+// --- Public profiles ----------------------------------------------------------------------
+export const profiles = {
+  /** { address, username } of the signed-in user. */
+  me: () => api("profile/me"),
+  /** Sets the username, or removes it with null. */
+  setUsername: (username) => api("profile/username", { method: "PUT", body: { username } }),
+  /** { address, username, reviewCount, reviews, nextBefore } for an author address. */
+  get: (address, { before, limit = 10 } = {}) => api(`profile/${encodeURIComponent(address)}${qs({ before, limit })}`),
+};
+
 // POSTs one file to a signed upload link, reporting bytes sent. Resolves with Pinata's response.
 const uploadOne = (url, file, onProgress) =>
   new Promise((resolve, reject) => {

@@ -172,14 +172,27 @@ export async function fetchOrgReviewPage(orgChainId, { before, limit = Infinity 
 export const fetchOrgReviews = async (orgChainId) => (await fetchOrgReviewPage(orgChainId)).reviews;
 
 /** One page of a user's reviews, newest first: { reviews, nextBefore } as above. */
-export async function fetchUserReviewPage(userChainId, { before, limit = Infinity } = {}) {
-  const usr = await fetchUser(userChainId);
-  if (!usr) return { reviews: [], nextBefore: null };
-  const user = userPda(userChainId);
-  const { indexes, nextBefore } = pageIndexes(Number(usr.reviewCount.toString()), before, limit);
+export const fetchUserReviewPage = (userChainId, options) => fetchAuthorReviewPage(userPda(userChainId), options);
+
+/**
+ * One page of the reviews written by an author account (the user PDA shown publicly as `author`),
+ * newest first. Lets public profile pages list reviews knowing only the public address.
+ */
+export async function fetchAuthorReviewPage(user, { before, limit = Infinity } = {}) {
+  let usr;
+  try {
+    usr = await getProgram().account.user.fetchNullable(user);
+  } catch (err) {
+    // Some other kind of account (e.g. a place's, or a wallet): not an author.
+    if (/discriminator|deserializ/i.test(err.message)) usr = null;
+    else throw err;
+  }
+  if (!usr) return { reviews: [], nextBefore: null, count: 0 };
+  const count = Number(usr.reviewCount.toString());
+  const { indexes, nextBefore } = pageIndexes(count, before, limit);
   const pointers = await fetchMany("userReview", indexes.map((i) => userReviewPda(user, i)));
   const addresses = pointers.filter(Boolean).map((p) => p.review);
-  return { reviews: await markCurrent(withAddresses(addresses, await fetchMany("review", addresses))), nextBefore };
+  return { reviews: await markCurrent(withAddresses(addresses, await fetchMany("review", addresses))), nextBefore, count };
 }
 
 /** Every review written by a user, newest first. */

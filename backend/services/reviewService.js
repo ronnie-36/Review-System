@@ -1,4 +1,5 @@
 import createError from "http-errors";
+import { PublicKey } from "../config/solana/main.js";
 import { kv } from "../config/redis.js";
 import { MEDIA_RULES, mediaKindOf, REVIEW_DOC_SCHEMA, reviewDocument } from "../lib/validation.js";
 import { userChainId } from "./chainId.js";
@@ -6,6 +7,7 @@ import * as chain from "./chainService.js";
 import * as moderation from "./moderationService.js";
 import * as ipfs from "./ipfsService.js";
 import * as orgService from "./orgService.js";
+import * as userService from "./userService.js";
 
 // Review lists can be cached for a while: only this backend can write reviews (the program is
 // admin-only) and every post bumps the affected lists' version, so new reviews appear at once.
@@ -23,7 +25,17 @@ async function listVersion(kind, id) {
 }
 
 const bumpVersions = (orgId, userId) =>
-  Promise.all([kv.incr(versionKey("org", orgId)), kv.incr(versionKey("user", userId))]).catch(() => {});
+  Promise.all([
+    kv.incr(versionKey("org", orgId)),
+    kv.incr(versionKey("user", userId)),
+    kv.incr(versionKey("author", chain.userPda(userChainId(userId)).toBase58())),
+  ]).catch(() => {});
+
+// Usernames are added after the cache, so a new or changed username shows up at once.
+async function withAuthorNames(page) {
+  const names = await userService.usernamesByAuthor(page.reviews.map((r) => r.author));
+  return { ...page, reviews: page.reviews.map((r) => ({ ...r, authorName: names.get(r.author) ?? null })) };
+}
 
 // The cache is an optimisation: if Redis is down, read and write straight through.
 async function cachedPage(kind, id, pageKey, compute) {
@@ -184,15 +196,63 @@ export async function addReview(input, userId, timing = {}) {
 export async function getOrgReviewPage(orgId, { before, limit }) {
   const org = await orgService.findById(orgId);
   if (!org) throw createError(404, "Organization not found");
-  return cachedPage("org", orgId, `${before ?? "first"}:${limit}`, async () => {
+  const page = await cachedPage("org", orgId, `${before ?? "first"}:${limit}`, async () => {
     const page = await chain.fetchOrgReviewPage(org.chainID, { before, limit });
     return { reviews: await Promise.all(page.reviews.map(present)), nextBefore: page.nextBefore };
   });
+  return withAuthorNames(page);
+}
+
+// Each review with the org it's about (a user's or an author's list).
+async function withOrgs(page) {
+  const orgs = await orgService.findByChainAddresses([...new Set(page.reviews.map((r) => r.data.organization.toBase58()))]);
+  const reviews = await Promise.all(
+    page.reviews.map(async (r) => ({ ...(orgs.get(r.data.organization.toBase58()) ?? {}), ...(await present(r)) }))
+  );
+  return { reviews, nextBefore: page.nextBefore };
+}
+
+/**
+ * A public profile: { address, username, reviewCount, reviews, nextBefore }. `address` is the
+ * author account shown on reviews; the profile reveals nothing the chain doesn't already link to it.
+ */
+export async function getAuthorPage(address, { before, limit }) {
+  let author;
+  try {
+    author = new PublicKey(address);
+  } catch {
+    throw createError(404, "We couldn't find that profile.");
+  }
+  const [page, names] = await Promise.all([
+    cachedPage("author", address, `${before ?? "first"}:${limit}`, async () => {
+      const page = await chain.fetchAuthorReviewPage(author, { before, limit });
+      return { ...(await withOrgs(page)), reviewCount: page.count };
+    }),
+    userService.usernamesByAuthor([address]),
+  ]);
+  if (!page.reviewCount && !names.get(address)) throw createError(404, "We couldn't find that profile.");
+  const username = names.get(address) ?? null;
+  return { address, username, ...page, reviews: page.reviews.map((r) => ({ ...r, authorName: username })) };
+}
+
+/** The signed-in user's public identity: their author address and username. */
+export async function getMyProfile(user) {
+  return { address: chain.userPda(userChainId(user.id)).toBase58(), username: user.username ?? null };
+}
+
+/** Sets or removes the signed-in user's username (checked like review text). */
+export async function setMyUsername(user, username) {
+  if (username) await moderation.checkText([username]);
+  const address = chain.userPda(userChainId(user.id)).toBase58();
+  if (!(await userService.setUsername(user.id, username, username ? address : null))) {
+    throw createError(409, "That username is taken. Try another.");
+  }
+  return { address, username };
 }
 
 /** One page of a user's reviews, newest first, each with the org it's about. */
 export async function getUserReviewPage(userId, { before, limit }) {
-  return cachedPage("user", userId, `${before ?? "first"}:${limit}`, async () => {
+  const page = await cachedPage("user", userId, `${before ?? "first"}:${limit}`, async () => {
     const page = await chain.fetchUserReviewPage(userChainId(userId), { before, limit });
     const orgs = await orgService.findByChainAddresses([
       ...new Set(page.reviews.map((r) => r.data.organization.toBase58())),
@@ -205,4 +265,5 @@ export async function getUserReviewPage(userId, { before, limit }) {
     );
     return { reviews, nextBefore: page.nextBefore };
   });
+  return withAuthorNames(page);
 }
