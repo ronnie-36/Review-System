@@ -197,18 +197,64 @@ export async function addReview(input, userId, timing = {}) {
   return address.toBase58();
 }
 
+const ORDER = {
+  newest: (a, b) => b.data.createdAt.cmp(a.data.createdAt),
+  oldest: (a, b) => a.data.createdAt.cmp(b.data.createdAt),
+  highest: (a, b) => b.data.rating - a.data.rating || b.data.createdAt.cmp(a.data.createdAt),
+  lowest: (a, b) => a.data.rating - b.data.rating || b.data.createdAt.cmp(a.data.createdAt),
+};
+
 /**
- * One page of an org's reviews, newest first: { reviews, nextBefore }. `before` is the cursor from
- * the previous page (omit for the first page).
+ * One page of an org's reviews: { reviews, nextBefore, nextOffset }.
+ * - Default (newest first, no filter): every review, including each person's earlier ones, paged
+ *   with `before` (the cursor from the previous page's nextBefore).
+ * - With `rating` (1-5) or another `sort`: each person's current review only (the ones the rating
+ *   and the breakdown count), paged with `offset` (from nextOffset). This reads every review
+ *   account of the place (not their documents), so it's cached like any list.
  */
-export async function getOrgReviewPage(orgId, { before, limit }) {
+export async function getOrgReviewPage(orgId, { before, limit, rating, sort = "newest", offset = 0 }) {
   const org = await orgService.findById(orgId);
   if (!org) throw createError(404, "Organization not found");
-  const page = await cachedPage("org", orgId, `${before ?? "first"}:${limit}`, async () => {
-    const page = await chain.fetchOrgReviewPage(org.chainID, { before, limit });
-    return { reviews: await presentAll(page.reviews), nextBefore: page.nextBefore };
+  if (!rating && sort === "newest") {
+    const page = await cachedPage("org", orgId, `${before ?? "first"}:${limit}`, async () => {
+      const page = await chain.fetchOrgReviewPage(org.chainID, { before, limit });
+      return { reviews: await presentAll(page.reviews), nextBefore: page.nextBefore, nextOffset: null };
+    });
+    return withAuthorNames(page);
+  }
+  const page = await cachedPage("org", orgId, `r${rating ?? "all"}:${sort}:o${offset}:${limit}`, async () => {
+    const all = (await chain.fetchOrgReviews(org.chainID))
+      .filter((r) => r.current && (!rating || r.data.rating === rating))
+      .sort(ORDER[sort]);
+    const slice = all.slice(offset, offset + limit);
+    return {
+      reviews: await presentAll(slice),
+      nextBefore: null,
+      nextOffset: offset + limit < all.length ? offset + limit : null,
+      total: all.length,
+    };
   });
   return withAuthorNames(page);
+}
+
+/**
+ * How a place's rating is made up: { counts: {1..5}, total }, from each person's current review
+ * (hidden reviews included: their ratings still count). Cached until the next review of the place.
+ */
+export async function getRatingBreakdown(orgId) {
+  const org = await orgService.findById(orgId);
+  if (!org) throw createError(404, "Organization not found");
+  const version = await listVersion("org", orgId);
+  const key = version === null ? null : `cache:breakdown:org:${orgId}:v${version}`;
+  if (key) {
+    const hit = await kv.get(key).catch(() => null);
+    if (hit) return JSON.parse(hit);
+  }
+  const counts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  for (const r of await chain.fetchOrgReviews(org.chainID)) if (r.current) counts[r.data.rating]++;
+  const value = { counts, total: Object.values(counts).reduce((a, b) => a + b, 0) };
+  if (key) kv.set(key, JSON.stringify(value), CACHE_SECONDS).catch(() => {});
+  return value;
 }
 
 // Presents a page of on-chain reviews (skipping documents whose copies were deleted).

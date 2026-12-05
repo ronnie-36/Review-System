@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useOutletContext, useParams } from "react-router-dom";
+import { Link, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "react-toastify";
+import RatingBreakdown from "../components/RatingBreakdown.jsx";
 import ReviewCard from "../components/ReviewCard.jsx";
 import TopBar from "../components/TopBar.jsx";
 import Spinner, { LoadingPage } from "../components/Spinner.jsx";
 import { Stars } from "../components/Stars.jsx";
-import { PlusIcon } from "../components/Icons.jsx";
+import { CloseIcon, PlusIcon } from "../components/Icons.jsx";
 import { orgs, reviews as reviewsApi } from "../lib/api.js";
 import { formatDate, formatRating, reviewCountLabel } from "../lib/format.js";
 import { groupReviews } from "../lib/reviews.js";
@@ -14,6 +15,8 @@ import { useTitle } from "../lib/usePlaceSelection.js";
 import NotFound from "./NotFound.jsx";
 
 const isWebUrl = (url) => /^https?:\/\//i.test(url ?? "");
+
+const SORTS = [["newest", "Newest first"], ["oldest", "Oldest first"], ["highest", "Highest rated"], ["lowest", "Lowest rated"]];
 
 /** The "Write a review" button, depending on who's looking. */
 function ReviewAction({ orgId, eligibility }) {
@@ -67,6 +70,22 @@ export default function Place() {
   const [org, setOrg] = useState(undefined); // undefined = loading, null = not found
   const [list, setList] = useState(null);
   const [nextBefore, setNextBefore] = useState(null);
+  const [nextOffset, setNextOffset] = useState(null);
+  const [total, setTotal] = useState(null); // filtered lists only
+  const [breakdown, setBreakdown] = useState(null);
+  // The star filter and sort live in the URL (?rating=1&sort=lowest), so a filtered view can be shared.
+  const [params, setParams] = useSearchParams();
+  const rating = [1, 2, 3, 4, 5].find((n) => String(n) === params.get("rating")) ?? null;
+  const sort = SORTS.some(([key]) => key === params.get("sort")) ? params.get("sort") : "newest";
+  const filtered = rating !== null || sort !== "newest";
+  const setView = (changes) => {
+    const next = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null || value === "newest") next.delete(key);
+      else next.set(key, String(value));
+    }
+    setParams(next, { replace: true });
+  };
   const [loadingMore, setLoadingMore] = useState(false);
   const [eligibility, setEligibility] = useState(null);
   useTitle(org?.name);
@@ -74,15 +93,14 @@ export default function Place() {
   useEffect(() => {
     let cancelled = false;
     setOrg(undefined);
-    setList(null);
     setEligibility(null);
+    setBreakdown(null);
     (async () => {
       try {
-        const [o, page] = await Promise.all([orgs.byId(id), reviewsApi.byOrg(id)]);
+        const o = await orgs.byId(id);
         if (cancelled) return;
         setOrg(o);
-        setList(page.reviews);
-        setNextBefore(page.nextBefore);
+        if (o.ratingCount) reviewsApi.breakdown(id).then((b) => !cancelled && setBreakdown(b)).catch(() => {});
       } catch (err) {
         if (cancelled) return;
         if (err.status === 404 || err.status === 400) setOrg(null);
@@ -96,6 +114,29 @@ export default function Place() {
       cancelled = true;
     };
   }, [id]);
+
+  // The list: reloaded when the place, the star filter or the sort changes.
+  useEffect(() => {
+    let cancelled = false;
+    setList(null);
+    reviewsApi
+      .byOrg(id, { rating: rating ?? undefined, sort })
+      .then((page) => {
+        if (cancelled) return;
+        setList(page.reviews);
+        setNextBefore(page.nextBefore);
+        setNextOffset(page.nextOffset ?? null);
+        setTotal(page.total ?? null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (err.status !== 404 && err.status !== 400) toast.error(err.message);
+        setList([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, rating, sort]);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -119,9 +160,10 @@ export default function Place() {
   async function loadMore() {
     setLoadingMore(true);
     try {
-      const page = await reviewsApi.byOrg(id, { before: nextBefore });
+      const page = await reviewsApi.byOrg(id, nextOffset !== null ? { offset: nextOffset, rating: rating ?? undefined, sort } : { before: nextBefore });
       setList((old) => [...old, ...page.reviews]);
       setNextBefore(page.nextBefore);
+      setNextOffset(page.nextOffset ?? null);
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -157,6 +199,7 @@ export default function Place() {
                   <Stars value={org.ratingAverage} color="#5fd0c2" empty="#3b4c53" />
                   <span style={{ fontSize: 14, color: "var(--on-ink-muted)" }}>{reviewCountLabel(org.ratingCount)}, set in stone</span>
                 </div>
+                {breakdown && <RatingBreakdown breakdown={breakdown} active={rating} onPick={(star) => setView({ rating: star })} />}
               </>
             ) : (
               <span style={{ color: "var(--on-ink-muted)" }}>No reviews yet. Be the first.</span>
@@ -166,18 +209,40 @@ export default function Place() {
         </section>
 
         <section className="content" aria-labelledby="reviews-heading">
-          <div className="section-head">
+          <div className="section-head reviews-head">
             <h2 id="reviews-heading">Reviews</h2>
-            <span className="small muted">newest first · each person's latest review counts</span>
+            <span className="small muted">
+              {filtered
+                ? `${total ?? "…"} ${total === 1 ? "review" : "reviews"}${rating ? ` with ${rating} ${rating === 1 ? "star" : "stars"}` : ""} · each person's latest only`
+                : "each person's latest review counts"}
+            </span>
+            <div className="reviews-controls">
+              {rating && (
+                <button type="button" className="filter-chip" onClick={() => setView({ rating: null })} aria-label={`Remove the ${rating}-star filter`}>
+                  ★ {rating} only <CloseIcon size={12} />
+                </button>
+              )}
+              {(org.ratingCount > 1 || filtered) && (
+                <select className="input sort-select" aria-label="Sort reviews" value={sort} onChange={(e) => setView({ sort: e.target.value })}>
+                  {SORTS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+              )}
+            </div>
           </div>
           {list === null ? (
             <div className="empty"><Spinner label="Loading reviews" /></div>
           ) : grouped.length === 0 ? (
-            <p className="empty">No reviews yet. What was your experience here?</p>
+            <p className="empty">
+              {filtered ? (
+                <>No reviews with {rating} {rating === 1 ? "star" : "stars"}. <button type="button" className="link-button" onClick={() => setView({ rating: null })}>Show all reviews</button></>
+              ) : (
+                "No reviews yet. What was your experience here?"
+              )}
+            </p>
           ) : (
             grouped.map((review) => <ReviewCard key={review.reviewID} review={review} />)
           )}
-          {nextBefore && (
+          {(nextBefore || nextOffset !== null) && (
             <button type="button" className="btn btn-outline" style={{ alignSelf: "center" }} disabled={loadingMore} onClick={loadMore}>
               {loadingMore ? "Loading…" : "Load more reviews"}
             </button>

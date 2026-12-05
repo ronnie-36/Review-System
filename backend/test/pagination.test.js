@@ -27,3 +27,18 @@ test("new endpoints reject bad input with 400 before touching the DB or chain", 
   ];
   for (const res of await Promise.all(cases)) assert.equal(res.status, 400, res.req.path);
 });
+
+test("place review lists: star filter and sort are validated", async () => {
+  const { orgReviewQuery } = await import("../lib/validation.js");
+  assert.deepEqual(orgReviewQuery.parse({}), { limit: 10, sort: "newest", offset: 0 });
+  assert.deepEqual(orgReviewQuery.parse({ rating: "1", sort: "lowest", offset: "10" }), { limit: 10, rating: 1, sort: "lowest", offset: 10 });
+  for (const bad of [{ rating: "0" }, { rating: "6" }, { sort: "random" }, { offset: "-1" }]) {
+    assert.equal(orgReviewQuery.safeParse(bad).success, false, JSON.stringify(bad));
+  }
+  const responses = await Promise.all([
+    request(app).get("/review/byorg/V1StGXR8_Z5jdHi6B-myT?rating=9"),
+    request(app).get("/review/byorg/V1StGXR8_Z5jdHi6B-myT?sort=best"),
+    request(app).get("/review/breakdown/not-valid!"),
+  ]);
+  for (const res of responses) assert.equal(res.status, 400);
+});

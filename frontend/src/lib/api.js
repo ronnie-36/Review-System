@@ -74,7 +74,10 @@ export const orgs = {
 // --- Reviews ------------------------------------------------------------------------------
 export const reviews = {
   /** One page, newest first: { reviews, nextBefore }. */
-  byOrg: (orgId, { before, limit = 10 } = {}) => api(`review/byorg/${encodeURIComponent(orgId)}${qs({ before, limit })}`),
+  byOrg: (orgId, { before, offset, rating, sort, limit = 10 } = {}) =>
+    api(`review/byorg/${encodeURIComponent(orgId)}${qs({ before, offset, rating, sort: sort === "newest" ? undefined : sort, limit })}`),
+  /** { counts: {1..5}, total }: a place's current reviews by star rating. */
+  breakdown: (orgId) => api(`review/breakdown/${encodeURIComponent(orgId)}`),
   mine: ({ before, limit = 10 } = {}) => api(`review/byuser${qs({ before, limit })}`),
   /** Content check of the text before anything is uploaded; throws with what to change. */
   check: (text, captions) => api("review/check", { method: "POST", body: { text, captions } }),

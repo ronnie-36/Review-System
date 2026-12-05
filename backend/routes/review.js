@@ -5,7 +5,7 @@ import { requireUser } from "../middleware/auth.js";
 import { validate } from "../middleware/errors.js";
 import { contentCheckLimiter, reportLimiter, reviewWriteLimiter, uploadLimiter } from "../middleware/rateLimits.js";
 import { onceForKey } from "../lib/idempotency.js";
-import { entityId, MEDIA_RULES, mediaKindOf, newReview, pageQuery, reportBody, reviewTextCheck, uploadRequest } from "../lib/validation.js";
+import { entityId, MEDIA_RULES, mediaKindOf, newReview, orgReviewQuery, pageQuery, reportBody, reviewTextCheck, uploadRequest } from "../lib/validation.js";
 import * as ipfs from "../services/ipfsService.js";
 import * as moderation from "../services/moderationService.js";
 import * as reportService from "../services/reportService.js";
@@ -64,15 +64,21 @@ router.get("/byuser", requireUser(), validate(pageQuery, "query"), async (req, r
   res.json(await reviewService.getUserReviewPage(req.user.id, { limit, before }));
 });
 
-// @route GET /review/byorg/:id?limit=10&before=N -> { reviews, nextBefore }, newest first
+// @route GET /review/byorg/:id?limit=10&before=N[&rating=1-5][&sort=newest|oldest|highest|lowest][&offset=N]
+//   -> { reviews, nextBefore, nextOffset, total? }. Filtered or re-sorted lists show current
+//   reviews only and page with offset.
 router.get(
   "/byorg/:id",
   validate(z.object({ id: entityId }), "params"),
-  validate(pageQuery, "query"),
+  validate(orgReviewQuery, "query"),
   async (req, res) => {
-    const { limit, before } = req.validated.query;
-    res.json(await reviewService.getOrgReviewPage(req.validated.params.id, { limit, before }));
+    res.json(await reviewService.getOrgReviewPage(req.validated.params.id, req.validated.query));
   }
 );
+
+// @route GET /review/breakdown/:id -> { counts: {1..5}, total }: current reviews by star rating
+router.get("/breakdown/:id", validate(z.object({ id: entityId }), "params"), async (req, res) => {
+  res.json(await reviewService.getRatingBreakdown(req.validated.params.id));
+});
 
 export default router;

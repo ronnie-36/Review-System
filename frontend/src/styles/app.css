@@ -437,3 +437,22 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .admin-toolbar .admin-search { flex: 1 1 100%; max-width: none; }
 .admin-clear { min-height: 40px; }
 @media (max-width: 600px) { .admin-toolbar .input { flex: 1 1 140px; max-width: none; } }
+
+/* ---- Rating breakdown and review filters (place page) ---- */
+.breakdown { display: flex; flex-direction: column; gap: 2px; min-width: 210px; padding-left: 18px; border-left: 1px solid var(--ink-line); }
+.breakdown-row { display: grid; grid-template-columns: 30px 1fr 30px; align-items: center; gap: 8px; height: 20px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--on-ink-muted); font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.breakdown-row:hover:not(:disabled) { background: rgba(255, 255, 255, 0.07); color: var(--on-ink); }
+.breakdown-row:disabled { cursor: default; opacity: 0.5; }
+.breakdown-row.is-active { background: rgba(95, 208, 194, 0.16); color: var(--on-ink); }
+.breakdown-star { display: inline-flex; align-items: center; gap: 3px; color: inherit; }
+.breakdown-bar { height: 6px; border-radius: 3px; background: var(--ink-line); overflow: hidden; }
+.breakdown-bar span { display: block; height: 100%; border-radius: 3px; background: var(--mint); }
+.breakdown-count { text-align: right; }
+@media (max-width: 600px) { .breakdown { width: 100%; padding-left: 0; border-left: 0; } }
+
+.reviews-head { row-gap: 8px; }
+.reviews-controls { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.sort-select { min-height: 36px; padding: 4px 10px; font-size: 14px; width: auto; }
+.filter-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 1px solid var(--teal); border-radius: 999px; background: var(--soft); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; }
+.filter-chip:hover { background: var(--surface); }
+.link-button { border: 0; padding: 0; background: none; color: var(--teal-dark); font: inherit; text-decoration: underline; cursor: pointer; }
