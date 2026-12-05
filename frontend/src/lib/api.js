@@ -80,6 +80,8 @@ export const reviews = {
   check: (text, captions) => api("review/check", { method: "POST", body: { text, captions } }),
   /** { canReview, nextAllowedAt, current } for the signed-in user. */
   eligibility: (orgId) => api(`review/eligibility/${encodeURIComponent(orgId)}`),
+  /** Reports a review that breaks the rules (reason: a key of REPORT_REASONS). */
+  report: (review, reason, note) => api("review/report", { method: "POST", body: { review, reason, note } }),
   post: (review, idempotencyKey) =>
     api("review/add", { method: "POST", body: review, headers: { "Idempotency-Key": idempotencyKey } }),
 };
@@ -92,6 +94,24 @@ export const profiles = {
   setUsername: (username) => api("profile/username", { method: "PUT", body: { username } }),
   /** { address, username, reviewCount, reviews, nextBefore } for an author address. */
   get: (address, { before, limit = 10 } = {}) => api(`profile/${encodeURIComponent(address)}${qs({ before, limit })}`),
+};
+
+// --- Moderation ---------------------------------------------------------------------------
+export const moderation = {
+  /** The public log, newest first: { entries, nextBefore, totals }; `review` limits it to one review. */
+  log: ({ before, limit = 20, review } = {}) => api(`moderation/log${qs({ before, limit, review })}`),
+};
+
+// --- Admin (moderation) -------------------------------------------------------------------
+export const admin = {
+  /** { reports, hidden, decided }: how many reviews are in each tab. */
+  counts: () => api("admin/counts"),
+  /** { total, reviews, places } for a tab with filters: { tab, q, reason, action, org, sort, offset }. */
+  cases: (filters) => api(`admin/cases${qs(Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== "")))}`),
+  /** One review's content, status, reports and decisions. */
+  review: (address) => api(`admin/review/${encodeURIComponent(address)}`),
+  /** action: hide | keep | restore | remove. Returns { reportsClosed, removal, review }. */
+  decide: (body) => api("admin/decide", { method: "POST", body }),
 };
 
 // POSTs one file to a signed upload link, reporting bytes sent. Resolves with Pinata's response.

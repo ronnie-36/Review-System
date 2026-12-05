@@ -13,6 +13,8 @@ import authRouter from "./routes/auth.js";
 import reviewRouter from "./routes/review.js";
 import orgRouter from "./routes/org.js";
 import profileRouter from "./routes/profile.js";
+import moderationRouter from "./routes/moderation.js";
+import adminRouter from "./routes/admin.js";
 
 const app = express();
 
@@ -34,6 +36,8 @@ app.use("/auth", authRouter);
 app.use("/review", reviewRouter);
 app.use("/org", orgRouter);
 app.use("/profile", profileRouter);
+app.use("/moderation", moderationRouter);
+app.use("/admin", adminRouter);
 
 app.use(notFound);
 app.use(errorHandler);

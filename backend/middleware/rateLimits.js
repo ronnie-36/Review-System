@@ -13,8 +13,9 @@ const redisStore = (name) =>
     sendCommand: async (...args) => (await getRedis()).sendCommand(args),
   });
 
-const limiter = ({ name, windowMinutes, limit, message, keyGenerator, failClosed = false }) =>
+const limiter = ({ name, windowMinutes, limit, message, keyGenerator, failClosed = false, skipFailedRequests = false }) =>
   rateLimit({
+    skipFailedRequests, // true: refused requests (4xx/5xx) don't use up the limit
     windowMs: windowMinutes * 60 * 1000,
     limit,
     standardHeaders: "draft-8",
@@ -88,4 +89,15 @@ export const contentCheckLimiter = limiter({
   message: TRY_LATER,
   keyGenerator: byUserOrIp,
   failClosed: true,
+});
+
+// Reports (POST /review/report): 20 accepted reports an hour per person; enough for real use, not
+// for flooding the queue.
+export const reportLimiter = limiter({
+  name: "report",
+  windowMinutes: 60,
+  limit: 20,
+  message: "You've sent a lot of reports recently. Try again in an hour.",
+  keyGenerator: byUserOrIp,
+  skipFailedRequests: true, // e.g. "you can't report your own review" doesn't count
 });
