@@ -94,10 +94,10 @@ export default function MyReviews() {
         <ProfileCard />
         <aside className="card-soft" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <h2 style={{ fontSize: 18 }}>Your identity stays private</h2>
-          <p className="small" style={{ margin: 0, color: "#3f4f56" }}>
+          <p className="small" style={{ margin: 0, color: "var(--text-2)" }}>
             Other people see your reviews with your username or generated name, never your real name or number. On-chain, your reviews are signed by a random-looking ID that can't be traced back to you.
           </p>
-          <p className="small" style={{ margin: 0, color: "#3f4f56" }}>
+          <p className="small" style={{ margin: 0, color: "var(--text-2)" }}>
             Changed your mind about a place? You can post an updated review 30 days after your last one. Your new review replaces your earlier rating, and the earlier one stays visible.
           </p>
           {list && list.length > 0 && <p className="small muted" style={{ margin: 0 }}>{counted} of these count toward a place's rating.</p>}

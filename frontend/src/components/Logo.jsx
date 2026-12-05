@@ -15,10 +15,11 @@ const FACETS = [
 const STAR = "M50 19 L58.2 41.7 L82.3 42.5 L63.3 57.3 L70 80.5 L50 67 L30 80.5 L36.7 57.3 L17.7 42.5 L41.8 41.7 Z";
 
 export function LogoMark({ size = 28, onDark = false }) {
-  const tile = onDark ? "#24363e" : "#122026";
+  // On light pages the tile follows the theme (it would vanish into a dark page otherwise).
+  const tile = onDark ? "#24363e" : "var(--logo-tile)";
   return (
     <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true" focusable="false">
-      <rect x="4" y="4" width="92" height="92" rx="22" fill={tile} />
+      <rect x="4" y="4" width="92" height="92" rx="22" style={{ fill: tile }} />
       {size < 32 ? (
         <path d={STAR} fill="#5fd0c2" />
       ) : (

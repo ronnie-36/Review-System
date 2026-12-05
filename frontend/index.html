@@ -6,6 +6,15 @@
     <title>Starstone · Ratings set in stone</title>
     <meta name="description" content="Honest reviews of any place, recorded on a public blockchain so nobody can quietly edit or delete them." />
     <meta name="theme-color" content="#122026" />
+    <script>
+      // Theme before first paint (see src/lib/theme.jsx): "light", "dark", or follow the device.
+      (function () {
+        var c = null;
+        try { c = localStorage.getItem("starstone:theme"); } catch (e) {}
+        var dark = c === "dark" || (c !== "light" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      })();
+    </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
