@@ -44,6 +44,34 @@ export async function setRatingTotals(orgId, sum, count) {
 
 export const listAllForRecompute = () => query("SELECT orgID, chainID FROM Organization");
 
+const toRad = (deg) => (deg * Math.PI) / 180;
+/** Great-circle distance in km. */
+function distanceKm(lat1, lng1, lat2, lng2) {
+  const a =
+    Math.sin(toRad(lat2 - lat1) / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(toRad(lng2 - lng1) / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(a));
+}
+
+/**
+ * Places we know (they've been looked up or reviewed) within radiusKm of a point, nearest first,
+ * at most `limit`. A bounding-box query on the (loc_lat, loc_long) index, then exact distances.
+ */
+export async function findNearby(lat, lng, radiusKm, limit = 50) {
+  const dLat = radiusKm / 111.32;
+  const dLng = radiusKm / (111.32 * Math.max(Math.cos(toRad(lat)), 0.01));
+  const rows = await query(
+    `SELECT ${PUBLIC_COLUMNS} FROM Organization
+     WHERE loc_lat BETWEEN ? AND ? AND loc_long BETWEEN ? AND ? LIMIT 500`,
+    [lat - dLat, lat + dLat, lng - dLng, lng + dLng]
+  );
+  return rows
+    .map((row) => ({ ...withRating(row), distanceKm: Math.round(distanceKm(lat, lng, row.loc_lat, row.loc_long) * 100) / 100 }))
+    .filter((org) => org.distanceKm <= radiusKm)
+    .sort((a, b) => a.distanceKm - b.distanceKm)
+    .slice(0, limit);
+}
+
 /** Batch lookup used when listing a user's reviews: on-chain org address -> public org row. */
 export async function findByChainAddresses(addresses) {
   if (addresses.length === 0) return new Map();

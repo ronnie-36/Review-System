@@ -71,7 +71,19 @@ export async function reviewEligibility(orgChainId, userChainId) {
   const record = await getProgram().account.userOrg.fetchNullable(
     userOrgPda(userPda(userChainId), orgPda(orgChainId))
   );
-  if (!record || record.reviewCount === 0) return { current: null, nextAllowedAt: null };
+  if (!record || record.reviewCount === 0) {
+    // No record: either a first review, or a review from before the one-review rule (those have
+    // no UserOrg). Find the latter so callers treat it as the current review (no cooldown applies).
+    const legacy = (await fetchUserReviews(userChainId)).find((r) => r.data.organization.equals(orgPda(orgChainId)));
+    return {
+      current: legacy && {
+        address: legacy.address,
+        rating: legacy.data.rating,
+        createdAt: new Date(Number(legacy.data.createdAt.toString()) * 1000),
+      },
+      nextAllowedAt: null,
+    };
+  }
   const latest = await getProgram().account.review.fetchNullable(record.latestReview);
   const lastAt = Number(record.lastReviewAt.toString());
   const next = new Date((lastAt + REVIEW_COOLDOWN_SECS) * 1000);
@@ -132,31 +144,46 @@ export async function createReview(orgChainId, userChainId, rating, contentCid, 
 
 const indexes = (count) => [...Array(Number(count)).keys()];
 
-/**
- * Every review of an org, newest first: [{ address, data, author, current }]. Empty if it has
- * none on-chain. `author` is the reviewer's pseudonymous on-chain account; `current` is false for
- * reviews the same person has since replaced (they stay visible but don't count in the rating).
- */
-export async function fetchOrgReviews(orgChainId) {
-  const org = await fetchOrg(orgChainId);
-  if (!org) return [];
-  const organization = orgPda(orgChainId);
-  const addresses = indexes(org.reviewCount.toString()).map((i) => reviewPda(organization, i));
-  return markCurrent(withAddresses(addresses, await fetchMany("review", addresses))).then((r) => r.reverse());
+// Indexes for one page, newest first: (before-1) down to (before-limit), clamped to [0, count).
+export function pageIndexes(count, before, limit) {
+  const start = Math.min(before ?? count, count);
+  const end = Math.max(0, start - limit);
+  const indexes = [];
+  for (let i = start - 1; i >= end; i--) indexes.push(i);
+  return { indexes, nextBefore: end > 0 ? end : null };
 }
 
-/** Every review written by a user, newest first: [{ address, data }]. */
-export async function fetchUserReviews(userChainId) {
-  const usr = await fetchUser(userChainId);
-  if (!usr) return [];
-  const user = userPda(userChainId);
-  const pointers = await fetchMany(
-    "userReview",
-    indexes(usr.reviewCount.toString()).map((i) => userReviewPda(user, i))
-  );
-  const addresses = pointers.filter(Boolean).map((p) => p.review);
-  return markCurrent(withAddresses(addresses, await fetchMany("review", addresses))).then((r) => r.reverse());
+/**
+ * One page of an org's reviews, newest first: { reviews: [{ address, data, author, current }],
+ * nextBefore } (pass nextBefore back as `before` for the next page; null = no more).
+ * `author` is the reviewer's pseudonymous on-chain account; `current` is false for reviews the
+ * same person has since replaced (they stay visible but don't count in the rating).
+ */
+export async function fetchOrgReviewPage(orgChainId, { before, limit = Infinity } = {}) {
+  const org = await fetchOrg(orgChainId);
+  if (!org) return { reviews: [], nextBefore: null };
+  const organization = orgPda(orgChainId);
+  const { indexes, nextBefore } = pageIndexes(Number(org.reviewCount.toString()), before, limit);
+  const addresses = indexes.map((i) => reviewPda(organization, i));
+  return { reviews: await markCurrent(withAddresses(addresses, await fetchMany("review", addresses))), nextBefore };
 }
+
+/** Every review of an org, newest first (used by scripts; the API pages). */
+export const fetchOrgReviews = async (orgChainId) => (await fetchOrgReviewPage(orgChainId)).reviews;
+
+/** One page of a user's reviews, newest first: { reviews, nextBefore } as above. */
+export async function fetchUserReviewPage(userChainId, { before, limit = Infinity } = {}) {
+  const usr = await fetchUser(userChainId);
+  if (!usr) return { reviews: [], nextBefore: null };
+  const user = userPda(userChainId);
+  const { indexes, nextBefore } = pageIndexes(Number(usr.reviewCount.toString()), before, limit);
+  const pointers = await fetchMany("userReview", indexes.map((i) => userReviewPda(user, i)));
+  const addresses = pointers.filter(Boolean).map((p) => p.review);
+  return { reviews: await markCurrent(withAddresses(addresses, await fetchMany("review", addresses))), nextBefore };
+}
+
+/** Every review written by a user, newest first. */
+export const fetchUserReviews = async (userChainId) => (await fetchUserReviewPage(userChainId)).reviews;
 
 // Looks up each (author, org) pair's UserOrg record once and flags the reviews it doesn't point
 // at as earlier ones. Reviews from before the one-review rule have no record: they count as current.

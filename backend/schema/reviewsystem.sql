@@ -41,5 +41,6 @@ CREATE TABLE IF NOT EXISTS `Organization` (
   PRIMARY KEY (`orgID`),
   UNIQUE KEY `org_chain_unique` (`chainID`),
   UNIQUE KEY `org_chain_address_unique` (`chainAddress`),
-  UNIQUE KEY `org_place_unique` (`placeID`)
+  UNIQUE KEY `org_place_unique` (`placeID`),
+  KEY `org_location` (`loc_lat`, `loc_long`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

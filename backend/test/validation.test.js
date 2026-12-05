@@ -82,3 +82,9 @@ test("chain ids are deterministic, 32 chars, base64url, and separated by kind", 
   assert.notEqual(a, userChainId("V1StGXR8_Z5jdHi6B-myU"));
   assert.throws(() => chainId("admin", ORG_ID));
 });
+
+test("nearby query defaults the radius and caps it", async () => {
+  const { nearbyQuery } = await import("../lib/validation.js");
+  assert.deepEqual(nearbyQuery.parse({ lat: "12.97", lng: "77.59" }), { lat: 12.97, lng: 77.59, radiusKm: 2 });
+  assert.equal(nearbyQuery.safeParse({ lat: "12.97", lng: "77.59", radiusKm: "26" }).success, false);
+});

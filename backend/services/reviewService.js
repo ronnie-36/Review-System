@@ -7,22 +7,38 @@ import * as ipfs from "./ipfsService.js";
 import * as orgService from "./orgService.js";
 
 // Review lists can be cached for a while: only this backend can write reviews (the program is
-// admin-only) and every post clears the affected lists, so new reviews still appear at once.
+// admin-only) and every post bumps the affected lists' version, so new reviews appear at once.
+// Pages are keyed by that version, so one bump makes every cached page of the list stale (an
+// older page's "current" flags change when its author posts an update).
 const CACHE_SECONDS = 10 * 60;
-const orgCacheKey = (orgId) => `cache:reviews:org:${orgId}`;
-const userCacheKey = (userId) => `cache:reviews:user:${userId}`;
+const versionKey = (kind, id) => `cache:ver:${kind}:${id}`;
+
+async function listVersion(kind, id) {
+  try {
+    return (await kv.get(versionKey(kind, id))) ?? "0";
+  } catch {
+    return null; // cache unavailable: don't cache
+  }
+}
+
+const bumpVersions = (orgId, userId) =>
+  Promise.all([kv.incr(versionKey("org", orgId)), kv.incr(versionKey("user", userId))]).catch(() => {});
 
 // The cache is an optimisation: if Redis is down, read and write straight through.
-async function cached(key, compute) {
-  try {
-    const hit = await kv.get(key);
-    if (hit) return JSON.parse(hit);
-  } catch {
-    // cache unavailable
+async function cachedPage(kind, id, pageKey, compute) {
+  const version = await listVersion(kind, id);
+  const key = version === null ? null : `cache:reviews:${kind}:${id}:v${version}:${pageKey}`;
+  if (key) {
+    try {
+      const hit = await kv.get(key);
+      if (hit) return JSON.parse(hit);
+    } catch {
+      // cache unavailable
+    }
   }
   const value = await compute();
-  // Don't cache a list with missing content, so a brief gateway problem doesn't stick.
-  if (!value.some((r) => r.contentUnavailable)) {
+  // Don't cache a page with missing content, so a brief gateway problem doesn't stick.
+  if (key && !value.reviews.some((r) => r.contentUnavailable)) {
     kv.set(key, JSON.stringify(value), CACHE_SECONDS).catch(() => {});
   }
   return value;
@@ -149,32 +165,39 @@ export async function addReview(input, userId, timing = {}) {
   orgService
     .applyRating(org.orgID, input.rating, eligibility.current?.rating ?? null)
     .catch((err) => console.error("Rating totals update failed:", err.message));
-  kv.del(orgCacheKey(org.orgID), userCacheKey(userId)).catch(() => {});
+  bumpVersions(org.orgID, userId);
   // Asks Filebase to pin the media CIDs (a few small API calls; no file bytes through this
   // server). Does nothing while MEDIA_BACKUP is off. Never throws; failures are queued.
   ipfs.backUpMedia(mediaCids).catch(() => {});
   return address.toBase58();
 }
 
-export async function getOrgReviews(orgId) {
+/**
+ * One page of an org's reviews, newest first: { reviews, nextBefore }. `before` is the cursor from
+ * the previous page (omit for the first page).
+ */
+export async function getOrgReviewPage(orgId, { before, limit }) {
   const org = await orgService.findById(orgId);
   if (!org) throw createError(404, "Organization not found");
-  return cached(orgCacheKey(orgId), async () =>
-    Promise.all((await chain.fetchOrgReviews(org.chainID)).map(present))
-  );
+  return cachedPage("org", orgId, `${before ?? "first"}:${limit}`, async () => {
+    const page = await chain.fetchOrgReviewPage(org.chainID, { before, limit });
+    return { reviews: await Promise.all(page.reviews.map(present)), nextBefore: page.nextBefore };
+  });
 }
 
-export async function getUserReviews(userId) {
-  return cached(userCacheKey(userId), async () => {
-    const reviews = await chain.fetchUserReviews(userChainId(userId));
+/** One page of a user's reviews, newest first, each with the org it's about. */
+export async function getUserReviewPage(userId, { before, limit }) {
+  return cachedPage("user", userId, `${before ?? "first"}:${limit}`, async () => {
+    const page = await chain.fetchUserReviewPage(userChainId(userId), { before, limit });
     const orgs = await orgService.findByChainAddresses([
-      ...new Set(reviews.map((r) => r.data.organization.toBase58())),
+      ...new Set(page.reviews.map((r) => r.data.organization.toBase58())),
     ]);
-    return Promise.all(
-      reviews.map(async (r) => ({
+    const reviews = await Promise.all(
+      page.reviews.map(async (r) => ({
         ...(orgs.get(r.data.organization.toBase58()) ?? {}),
         ...(await present(r)),
       }))
     );
+    return { reviews, nextBefore: page.nextBefore };
   });
 }
