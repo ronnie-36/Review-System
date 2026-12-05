@@ -10,15 +10,27 @@ const router = express.Router();
 router.use(requireAdmin()); // 404 for everyone else, signed in or not
 
 const QUEUE_SIZE = 20;
+const listQuery = z.object({ offset: z.coerce.number().int().min(0).default(0) });
+const details = (addresses) =>
+  Promise.all(addresses.map((a) => reportService.reviewForModeration(a).catch(() => null))).then((r) => r.filter(Boolean));
 
 // @route GET /admin/reports -> { open, reviews: [review details] }: reviews with open reports,
 // most-reported first (the first 20)
 router.get("/reports", async (req, res) => {
   const open = await reportService.openReports();
-  const reviews = await Promise.all(
-    open.slice(0, QUEUE_SIZE).map((r) => reportService.reviewForModeration(r.reviewAddress).catch(() => null))
-  );
-  res.json({ open: open.length, reviews: reviews.filter(Boolean) });
+  res.json({ open: open.length, reviews: await details(open.slice(0, QUEUE_SIZE).map((r) => r.reviewAddress)) });
+});
+
+// @route GET /admin/hidden?offset=0 -> { total, reviews }: hidden reviews, most recently hidden first
+router.get("/hidden", validate(listQuery, "query"), async (req, res) => {
+  const { addresses, total } = await reportService.hiddenReviews({ offset: req.validated.query.offset, limit: QUEUE_SIZE });
+  res.json({ total, reviews: await details(addresses) });
+});
+
+// @route GET /admin/decided?offset=0 -> { total, reviews }: reviews with decisions, latest first
+router.get("/decided", validate(listQuery, "query"), async (req, res) => {
+  const { addresses, total } = await reportService.decidedReviews({ offset: req.validated.query.offset, limit: QUEUE_SIZE });
+  res.json({ total, reviews: await details(addresses) });
 });
 
 // @route GET /admin/review/:address -> one review's details, reports and decisions

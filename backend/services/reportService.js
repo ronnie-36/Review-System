@@ -221,6 +221,27 @@ export async function openReports() {
   return [...byReview].map(([reviewAddress, reports]) => ({ reviewAddress, reports })).sort((a, b) => b.reports.length - a.reports.length);
 }
 
+/** Hidden reviews' addresses, most recently hidden first: { addresses, total }. */
+export async function hiddenReviews({ offset = 0, limit = 20 } = {}) {
+  const [rows, [{ total }]] = await Promise.all([
+    query("SELECT reviewAddress FROM ReviewHide ORDER BY hiddenAt DESC, reviewAddress LIMIT ? OFFSET ?", [limit, offset]),
+    query("SELECT COUNT(*) AS total FROM ReviewHide"),
+  ]);
+  return { addresses: rows.map((r) => r.reviewAddress), total: Number(total) };
+}
+
+/** Reviews with any decision, most recently decided first: { addresses, total }. */
+export async function decidedReviews({ offset = 0, limit = 20 } = {}) {
+  const [rows, [{ total }]] = await Promise.all([
+    query(
+      "SELECT reviewAddress, MAX(id) AS last FROM ModerationLog GROUP BY reviewAddress ORDER BY last DESC LIMIT ? OFFSET ?",
+      [limit, offset]
+    ),
+    query("SELECT COUNT(DISTINCT reviewAddress) AS total FROM ModerationLog"),
+  ]);
+  return { addresses: rows.map((r) => r.reviewAddress), total: Number(total) };
+}
+
 // --- The public log ------------------------------------------------------------------------------
 
 /**

@@ -59,7 +59,8 @@ function DecisionForm({ review, onDecided }) {
   const [sending, setSending] = useState(false);
 
   const removed = review.hidden?.contentRemoved;
-  const actions = !review.hidden ? ["keep", "hide", "remove"] : removed ? ["remove"] : ["restore", "remove"];
+  const hasOpen = review.reports.some((r) => r.open);
+  const actions = !review.hidden ? [...(hasOpen ? ["keep"] : []), "hide", "remove"] : removed ? ["remove"] : ["restore", "remove"];
   const needsReason = (action === "hide" || action === "remove") && !review.hidden;
   const ready = action && note.trim() && (!needsReason || reason) && (action !== "remove" || confirm.trim().toLowerCase() === CONFIRM_WORD);
 
@@ -183,34 +184,77 @@ function Case({ review, onDecided }) {
   );
 }
 
-/** Moderation for admins (ADMIN_PHONES): open reports, any review by address, decisions. */
+const TABS = [
+  ["reports", "Open reports", (r) => r.reports.some((p) => p.open)],
+  ["hidden", "Hidden", (r) => Boolean(r.hidden)],
+  ["decided", "Recently decided", () => true],
+];
+const LOADERS = { reports: () => admin.reports(), hidden: (offset) => admin.hidden(offset), decided: (offset) => admin.decided(offset) };
+
+/** One tab's list: loads on first view; decisions update cards in place. */
+function CaseList({ tab, empty, lists, setLists, onDecided }) {
+  const list = lists[tab];
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  useEffect(() => {
+    if (list !== undefined) return;
+    LOADERS[tab](0)
+      .then((page) => setLists((l) => ({ ...l, [tab]: { total: page.total ?? page.open, reviews: page.reviews } })))
+      .catch((err) => {
+        toast.error(err.message);
+        setLists((l) => ({ ...l, [tab]: null }));
+      });
+  }, [tab, list, setLists]);
+
+  async function loadMore() {
+    setLoadingMore(true);
+    try {
+      const page = await LOADERS[tab](list.reviews.length);
+      setLists((l) => ({ ...l, [tab]: { ...l[tab], reviews: [...l[tab].reviews, ...page.reviews] } }));
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  if (list === undefined) return <Spinner label="Loading" />;
+  if (list === null) return <p className="card empty">This list couldn't be loaded.</p>;
+  if (list.reviews.length === 0) return <p className="card empty">{empty}</p>;
+  return (
+    <>
+      {list.reviews.map((r) => <Case key={r.reviewID} review={r} onDecided={onDecided} />)}
+      {tab !== "reports" && list.reviews.length < list.total && (
+        <button type="button" className="btn btn-outline" style={{ alignSelf: "center" }} disabled={loadingMore} onClick={loadMore}>
+          {loadingMore ? "Loading…" : "Load more"}
+        </button>
+      )}
+    </>
+  );
+}
+
+const EMPTY = { reports: "No open reports.", hidden: "No hidden reviews.", decided: "No decisions yet." };
+
+/**
+ * Moderation for admins (ADMIN_PHONES): open reports, hidden reviews, recent decisions and any
+ * review by address. Every decision can be changed later (except deleted copies).
+ */
 export default function Admin() {
   useTitle("Moderation");
   const { loading, isAdmin } = useAuth();
-  const [queue, setQueue] = useState(undefined);
+  const [tab, setTab] = useState("reports");
+  const [lists, setLists] = useState({}); // tab -> undefined (not loaded) | null (failed) | { total, reviews }
   const [lookup, setLookup] = useState("");
   const [found, setFound] = useState(null);
   const [finding, setFinding] = useState(false);
 
-  const load = () =>
-    admin
-      .reports()
-      .then(setQueue)
-      .catch((err) => {
-        toast.error(err.message);
-        setQueue(null);
-      });
-  useEffect(() => {
-    if (isAdmin) load();
-  }, [isAdmin]);
-
   async function find(e) {
     e.preventDefault();
-    const address = lookup.trim().split("/").pop(); // accepts an address or an explorer link
+    const address = lookup.trim().split("/").pop()?.split("?")[0]; // an address or an explorer link
     if (!address) return;
     setFinding(true);
     try {
-      setFound(await admin.review(address.split("?")[0]));
+      setFound(await admin.review(address));
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -218,15 +262,25 @@ export default function Admin() {
     }
   }
 
-  const replace = (updated) => {
+  // A decision updates the card everywhere it appears; the other tabs reload when next opened.
+  const onDecided = (updated) => {
     setFound((f) => (f?.reviewID === updated.reviewID ? updated : f));
-    setQueue((q) => q && { ...q, reviews: q.reviews.map((r) => (r.reviewID === updated.reviewID ? updated : r)) });
+    setLists((all) =>
+      Object.fromEntries(
+        Object.entries(all).map(([key, list]) => [
+          key,
+          key === tab && list ? { ...list, reviews: list.reviews.map((r) => (r.reviewID === updated.reviewID ? updated : r)) } : undefined,
+        ])
+      )
+    );
   };
 
   if (loading) return <LoadingPage />;
   if (!isAdmin) return <NotFound />;
 
-  const pending = queue?.reviews.filter((r) => r.reports.some((p) => p.open)).length ?? 0;
+  const current = lists[tab];
+  const [, , stillInTab] = TABS.find(([key]) => key === tab);
+  const remaining = current?.reviews.filter(stillInTab).length;
   return (
     <div className="page">
       <section className="slab">
@@ -244,35 +298,42 @@ export default function Admin() {
       </section>
 
       <div className="content-wide">
-        <section style={{ display: "flex", flexDirection: "column", gap: 16 }} aria-label="Reviews to decide">
+        <section style={{ display: "flex", flexDirection: "column", gap: 16 }} aria-label="Reviews">
           {found && (
             <>
-              <h2 style={{ fontSize: 20 }}>Found review</h2>
-              <Case review={found} onDecided={replace} />
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <h2 style={{ fontSize: 20 }}>Found review</h2>
+                <button type="button" className="btn btn-outline" style={{ minHeight: 34 }} onClick={() => setFound(null)}>Close</button>
+              </div>
+              <Case review={found} onDecided={onDecided} />
             </>
           )}
-          <h2 style={{ fontSize: 20 }}>
-            Open reports {queue ? <span className="muted" style={{ fontWeight: 400 }}>· {queue.open === pending ? pending : `${pending} of ${queue.open}`} to decide</span> : null}
-          </h2>
-          {queue === undefined ? (
-            <Spinner label="Loading reports" />
-          ) : queue === null ? (
-            <p className="card empty">Reports couldn't be loaded.</p>
-          ) : queue.reviews.length === 0 ? (
-            <p className="card empty">No open reports.</p>
-          ) : (
-            queue.reviews.map((r) => <Case key={r.reviewID} review={r} onDecided={replace} />)
+          <div className="admin-tabs" role="tablist" aria-label="Lists">
+            {TABS.map(([key, label]) => (
+              <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>
+                {label}
+                {lists[key] && <span className="admin-tab-count">{lists[key].total}</span>}
+              </button>
+            ))}
+          </div>
+          {tab === "reports" && current && current.total > 0 && (
+            <p className="small muted" style={{ margin: 0 }}>{remaining} still to decide{current.total > current.reviews.length ? ` (showing the ${current.reviews.length} most reported)` : ""}.</p>
           )}
-          {queue && queue.reviews.length > 0 && (
-            <button type="button" className="btn btn-outline" style={{ alignSelf: "center" }} onClick={() => { setQueue(undefined); load(); }}>Refresh</button>
+          {tab !== "reports" && current && current.total > 0 && (
+            <p className="small muted" style={{ margin: 0 }}>
+              {tab === "hidden"
+                ? "Show a review again if it was hidden by mistake. Deleted copies can't be brought back."
+                : "Every review with a decision, latest first, with its current state. Hide one you kept, or show one you hid."}
+            </p>
           )}
+          <CaseList key={tab} tab={tab} empty={EMPTY[tab]} lists={lists} setLists={setLists} onDecided={onDecided} />
         </section>
 
         <aside className="card-soft" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <h2 style={{ fontSize: 18 }}>How to decide</h2>
           <ul className="rules-list">
             <li><strong>Keep</strong> anything that doesn't break a rule, however negative, harsh or disputed.</li>
-            <li><strong>Hide</strong> when it clearly breaks one of the rules. The rating still counts; you can show it again later.</li>
+            <li><strong>Hide</strong> when it clearly breaks one of the rules. The rating still counts; you can show it again later from the Hidden tab.</li>
             <li><strong>Hide and delete copies</strong> only for someone's personal details or illegal content. It's final.</li>
             <li>The note is public. Say what rule it broke, never what it said.</li>
           </ul>

@@ -106,6 +106,10 @@ export const moderation = {
 export const admin = {
   /** { open, reviews }: reviews with open reports, most-reported first. */
   reports: () => api("admin/reports"),
+  /** { total, reviews }: hidden reviews, most recently hidden first. */
+  hidden: (offset = 0) => api(`admin/hidden${qs({ offset })}`),
+  /** { total, reviews }: reviews with decisions, latest decision first. */
+  decided: (offset = 0) => api(`admin/decided${qs({ offset })}`),
   /** One review's content, status, reports and decisions. */
   review: (address) => api(`admin/review/${encodeURIComponent(address)}`),
   /** action: hide | keep | restore | remove. Returns { reportsClosed, removal, review }. */
