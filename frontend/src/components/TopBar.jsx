@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { maskPhone } from "../lib/format.js";
 import { useAuth } from "../lib/session.jsx";
+import { useTheme } from "../lib/theme.jsx";
 import { CloseIcon } from "./Icons.jsx";
 import { LogoMark } from "./Logo.jsx";
 
@@ -19,6 +20,43 @@ function useNav() {
     toast.success("Signed out");
   };
   return { ...auth, signInTo, signOut, pathname: location.pathname };
+}
+
+const SunIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+  </svg>
+);
+const MoonIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />
+  </svg>
+);
+
+/** One button: switches between light and dark (the device's setting until first used). */
+export function ThemeToggle({ className = "theme-toggle" }) {
+  const { theme, setChoice } = useTheme();
+  const next = theme === "dark" ? "light" : "dark";
+  return (
+    <button type="button" className={className} onClick={() => setChoice(next)} aria-label={`Switch to ${next} mode`} title={`Switch to ${next} mode`}>
+      {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+    </button>
+  );
+}
+
+/** Light / Dark / Device: a segmented control for the phone menu. */
+function ThemeChoice() {
+  const { choice, setChoice } = useTheme();
+  return (
+    <div className="theme-choice" role="radiogroup" aria-label="Appearance">
+      {[["light", "Light"], ["dark", "Dark"], ["system", "Device"]].map(([value, label]) => (
+        <button key={value} type="button" role="radio" aria-checked={choice === value} onClick={() => setChoice(value)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export const MenuIcon = ({ size = 22 }) => (
@@ -66,6 +104,10 @@ export function NavDrawer({ open, onClose }) {
           <NavLink to="/" end onClick={onClose}>Explore map</NavLink>
           {signedIn && <NavLink to="/me" onClick={onClose}>My reviews</NavLink>}
         </nav>
+        <div className="drawer-appearance">
+          <span className="drawer-label">Appearance</span>
+          <ThemeChoice />
+        </div>
         <div className="drawer-foot">
           {!loading && !signedIn && (
             <Link to={signInTo} className="btn btn-bright btn-lg btn-block" onClick={onClose}>
@@ -112,6 +154,7 @@ export default function TopBar({ brand = false }) {
       )}
       <span className="spacer" />
       <div className="topbar-links">
+        <ThemeToggle />
         <NavLink to="/" end className="navlink">Explore map</NavLink>
         {signedIn && <NavLink to="/me" className="navlink">My reviews</NavLink>}
         {!loading && !signedIn && (

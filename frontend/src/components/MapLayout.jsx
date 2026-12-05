@@ -3,6 +3,7 @@ import { Outlet, useLocation } from "react-router-dom";
 import MapPanel from "./MapPanel.jsx";
 import { LoadingPage } from "./Spinner.jsx";
 import { usePlaceSelection } from "../lib/usePlaceSelection.js";
+import { useTheme } from "../lib/theme.jsx";
 
 /**
  * Map on the left, page on the right. The map stays mounted while you move between the home
@@ -16,6 +17,7 @@ export default function MapLayout() {
   const [nearby, setNearby] = useState(null);
   const selection = usePlaceSelection();
   const startedHome = useRef(location.pathname === "/");
+  const { theme } = useTheme();
 
   // A new panel starts at the top.
   useEffect(() => {
@@ -26,6 +28,8 @@ export default function MapLayout() {
   return (
     <div className="atlas">
       <MapPanel
+        key={theme}
+        colorScheme={theme}
         focus={focus}
         selectedOrgId={focus?.orgId}
         selectedPlace={selection.selected}
