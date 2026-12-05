@@ -83,6 +83,11 @@ export default function Home() {
             </>
           )}
         </section>
+        <footer className="site-links home-footer">
+          <Link to="/moderation">Moderation log</Link>
+          <Link to="/privacy">Privacy</Link>
+          <Link to="/terms">Terms</Link>
+        </footer>
     </>
   );
 }

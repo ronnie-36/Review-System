@@ -106,6 +106,10 @@ export function NavDrawer({ open, onClose }) {
           <NavLink to="/moderation" onClick={onClose}>Moderation log</NavLink>
           {isAdmin && <NavLink to="/admin" onClick={onClose}>Admin</NavLink>}
         </nav>
+        <nav className="site-links drawer-site-links" aria-label="About">
+          <Link to="/privacy" onClick={onClose}>Privacy</Link>
+          <Link to="/terms" onClick={onClose}>Terms</Link>
+        </nav>
         <div className="drawer-appearance">
           <span className="drawer-label">Appearance</span>
           <ThemeChoice />

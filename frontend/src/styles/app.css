@@ -476,3 +476,18 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .info-panel[open] > summary::after { transform: rotate(225deg); margin-top: -2px; }
   .info-panel > summary h2 { font-size: 16px; }
 }
+
+/* ---- Privacy policy and terms ---- */
+.legal-head { max-width: 760px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.legal-updated { font-size: 13px; color: var(--on-ink-faint); }
+.legal { max-width: 760px; width: 100%; margin: 0 auto; padding: 32px 24px 64px; line-height: 1.65; }
+.legal h2 { font-size: 20px; margin: 32px 0 10px; }
+.legal h2:first-child { margin-top: 0; }
+.legal p { margin: 0 0 12px; }
+.legal ul { margin: 0 0 12px; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+.legal ul ul { margin: 6px 0 0; }
+.site-links { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }
+.site-links a { color: inherit; }
+.home-footer { padding: 8px 40px 28px; color: var(--muted); }
+.drawer-site-links { margin-top: 14px; color: var(--on-ink-faint); }
+@media (max-width: 900px) { .home-footer { padding: 4px 20px 24px; } }
