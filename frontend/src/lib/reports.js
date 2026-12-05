@@ -11,7 +11,7 @@ export const REPORT_NOTE_MAX = 300;
 
 // Shown wherever reporting or hiding is explained.
 export const NEVER = [
-  "Reviews are never edited or deleted. They stay recorded on-chain.",
+  "A review's on-chain record is never edited or deleted.",
   "A hidden review's rating still counts.",
   "Reviews are never hidden for being negative, or because a place disagrees.",
   "Places can't pay to hide reviews.",

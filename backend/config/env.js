@@ -48,6 +48,9 @@ const schema = z.object({
   TWILIO_CHANNEL: z.enum(["sms", "whatsapp", "call"]).default("sms"),
   // Comma-separated E.164 prefixes allowed to receive OTPs, e.g. "+91". Empty = any country.
   OTP_ALLOWED_PREFIXES: z.string().optional(),
+  // Comma-separated E.164 phone numbers of the people who can use the admin page (moderation).
+  // Empty = nobody. Their phones are verified by OTP like everyone else's.
+  ADMIN_PHONES: z.string().optional(),
 
   // IPFS storage: Pinata (primary; also issues browser upload links) + Filebase (replica).
   PINATA_JWT: z.string().min(100, "PINATA_JWT looks truncated"),
@@ -111,6 +114,7 @@ function load() {
     ...env,
     isProduction: env.NODE_ENV === "production",
     otpAllowedPrefixes: csv(env.OTP_ALLOWED_PREFIXES),
+    adminPhones: csv(env.ADMIN_PHONES),
     // Read order: our Pinata gateway, Filebase's gateway, then any extras.
     ipfsGateways: [
       `https://${env.PINATA_GATEWAY}/ipfs/`,

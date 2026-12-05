@@ -41,5 +41,30 @@ test("a hidden review keeps its rating, date and proof but not its content", asy
   assert.equal(hideContent(review, undefined), review);
   const hidden = hideContent(review, { reason: "personal", at: "2026-12-05T00:00:00.000Z" });
   assert.deepEqual([hidden.rating, hidden.time, hidden.contentCid, hidden.text, hidden.images.length], [2, "t", "c", "", 0]);
-  assert.deepEqual(hidden.hidden, { reason: "personal", label: "Shares someone's personal details", at: "2026-12-05T00:00:00.000Z" });
+  assert.deepEqual(hidden.hidden, { reason: "personal", label: "Shares someone's personal details", at: "2026-12-05T00:00:00.000Z", contentRemoved: false });
+  assert.equal(hideContent(review, { reason: "illegal", at: "x", contentRemoved: true }).hidden.contentRemoved, true);
+});
+
+test("admin: only ADMIN_PHONES; the API answers 404 to everyone else", async () => {
+  const { isAdmin } = await import("../middleware/auth.js");
+  const { default: config } = await import("../config/env.js");
+  config.adminPhones.push("+919999900000");
+  try {
+    assert.equal(isAdmin({ phone: "+919999900000" }), true);
+    assert.equal(isAdmin({ phone: "+919999900001" }), false);
+    assert.equal(isAdmin({ phone: null }), false);
+    assert.equal(isAdmin(undefined), false);
+  } finally {
+    config.adminPhones.pop();
+  }
+  assert.equal((await request(app).get("/admin/reports")).status, 404);
+  assert.equal((await request(app).post("/admin/decide").send({})).status, 404);
+});
+
+test("admin decisions need a known action and a public note", async () => {
+  const { decisionBody } = await import("../lib/validation.js");
+  const review = "59DZA5Xm9xJKR2ycqQCEAjZMAAjt12gLeUJRGx6ubgDc";
+  assert.ok(decisionBody.safeParse({ review, action: "remove", reason: "personal", note: "Shared a phone number." }).success);
+  assert.equal(decisionBody.safeParse({ review, action: "delete", note: "x" }).success, false);
+  assert.equal(decisionBody.safeParse({ review, action: "keep", note: "  " }).success, false);
 });

@@ -81,7 +81,9 @@ function HiddenNote({ review }) {
       <div>
         <strong>Hidden by Starstone: {review.hidden.label.toLowerCase()}</strong>
         <p>
-          Hidden on {formatDate(review.hidden.at)}. It's still recorded on-chain and its rating still counts.{" "}
+          Hidden on {formatDate(review.hidden.at)}.{" "}
+          {review.hidden.contentRemoved ? "Starstone also deleted its stored copies. " : ""}
+          It's still recorded on-chain and its rating still counts.{" "}
           <Link to={`/moderation?review=${review.reviewID}`}>See the decision</Link>
         </p>
       </div>
@@ -90,6 +92,9 @@ function HiddenNote({ review }) {
 }
 
 function Body({ review, canReport }) {
+  const { user } = useAuth() ?? {};
+  // Not on your own reviews (the author is your public on-chain account).
+  const reportable = canReport && !review.hidden && !review.contentUnavailable && review.author !== user?.authorAddress;
   const media = review.images.length + review.videos.length + review.audios.length;
   const [viewing, setViewing] = useState(null); // index into `visual` open in the viewer
   const visual = [
@@ -121,7 +126,7 @@ function Body({ review, canReport }) {
         <a className="proof-link" href={explorerUrl(review.reviewID)} target="_blank" rel="noreferrer">
           View proof · {shortAddress(review.reviewID)}
         </a>
-        {canReport && !review.hidden && !review.contentUnavailable && <ReportButton reviewID={review.reviewID} />}
+        {reportable && <ReportButton reviewID={review.reviewID} />}
       </div>
     </>
   );

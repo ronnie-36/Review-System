@@ -183,3 +183,10 @@ export const reportBody = z.strictObject({
   reason: reportReason,
   note: z.string().trim().max(300, "Keep the note under 300 characters").default(""),
 });
+// POST /admin/decide. The note is public.
+export const decisionBody = z.strictObject({
+  review: authorAddress,
+  action: z.enum(["hide", "restore", "keep", "remove"]),
+  reason: reportReason.optional(),
+  note: z.string().trim().min(1, "Write a public note explaining the decision").max(500, "Keep the note under 500 characters"),
+});

@@ -8,7 +8,7 @@ import { explorerUrl, formatDate, shortAddress } from "../lib/format.js";
 import { NEVER, REPORT_REASONS } from "../lib/reports.js";
 import { useTitle } from "../lib/usePlaceSelection.js";
 
-const ACTIONS = { hide: "Hidden", restore: "Shown again", keep: "Kept" };
+const ACTIONS = { hide: "Hidden", restore: "Shown again", keep: "Kept", remove: "Copies deleted" };
 
 function Entry({ entry }) {
   return (
@@ -81,7 +81,7 @@ export default function ModerationLog() {
         <div style={{ maxWidth: 1200, width: "100%", margin: "0 auto", display: "flex", flexDirection: "column", gap: 10 }}>
           <h1 style={{ fontSize: "clamp(28px, 4vw, 38px)" }}>Moderation log</h1>
           <p className="lede">
-            Every time Starstone hides a review, shows one again, or keeps one after a report, it's recorded here. Nothing is ever deleted.
+            Every time Starstone hides a review, shows one again, or keeps one after a report, it's recorded here. Reviews stay recorded on-chain whatever happens.
           </p>
         </div>
         {log && (
@@ -124,6 +124,9 @@ export default function ModerationLog() {
             </ul>
             <p className="small" style={{ margin: 0 }}>
               Anyone signed in can report a review. A person checks each report and records the decision here, with the reason. Reporters are never named.
+            </p>
+            <p className="small" style={{ margin: 0 }}>
+              In serious cases, like someone's phone number or illegal content, Starstone also deletes its own stored copies of the text and media. That's shown here as "Copies deleted".
             </p>
           </div>
           <div className="card-soft" style={{ display: "flex", flexDirection: "column", gap: 10 }}>

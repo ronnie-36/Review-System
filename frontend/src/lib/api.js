@@ -102,6 +102,16 @@ export const moderation = {
   log: ({ before, limit = 20, review } = {}) => api(`moderation/log${qs({ before, limit, review })}`),
 };
 
+// --- Admin (moderation) -------------------------------------------------------------------
+export const admin = {
+  /** { open, reviews }: reviews with open reports, most-reported first. */
+  reports: () => api("admin/reports"),
+  /** One review's content, status, reports and decisions. */
+  review: (address) => api(`admin/review/${encodeURIComponent(address)}`),
+  /** action: hide | keep | restore | remove. Returns { reportsClosed, removal, review }. */
+  decide: (body) => api("admin/decide", { method: "POST", body }),
+};
+
 // POSTs one file to a signed upload link, reporting bytes sent. Resolves with Pinata's response.
 const uploadOne = (url, file, onProgress) =>
   new Promise((resolve, reject) => {

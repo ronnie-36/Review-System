@@ -68,10 +68,14 @@ const toMedia = (items) =>
     return { cid: m.cid, url: urls[0], urls, caption: m.caption };
   });
 
-/** Turns an on-chain review account (+ its verified IPFS document) into what the frontend renders. */
-async function present({ address, data, author, current }) {
-  const parsed = reviewDocument.safeParse(await ipfs.fetchVerifiedJson(data.contentCid));
-  const doc = parsed.success ? parsed.data : null;
+/**
+ * Turns an on-chain review account (+ its verified IPFS document) into what the frontend renders.
+ * Documents whose stored copies were deleted (`removed`) aren't fetched; they're shown hidden.
+ */
+async function present({ address, data, author, current }, removed = new Set()) {
+  const gone = removed.has(address);
+  const parsed = gone ? null : reviewDocument.safeParse(await ipfs.fetchVerifiedJson(data.contentCid));
+  const doc = parsed?.success ? parsed.data : null;
   return {
     reviewID: address, // the review's on-chain account address
     contentCid: data.contentCid, // lets anyone re-check the content against the chain
@@ -80,7 +84,7 @@ async function present({ address, data, author, current }) {
     rating: data.rating,
     time: new Date(Number(data.createdAt.toString()) * 1000).toISOString(),
     text: doc?.text ?? "",
-    contentUnavailable: doc === null,
+    contentUnavailable: doc === null && !gone,
     images: toMedia(doc?.images ?? []),
     videos: toMedia(doc?.videos ?? []),
     audios: toMedia(doc?.audios ?? []),
@@ -202,17 +206,22 @@ export async function getOrgReviewPage(orgId, { before, limit }) {
   if (!org) throw createError(404, "Organization not found");
   const page = await cachedPage("org", orgId, `${before ?? "first"}:${limit}`, async () => {
     const page = await chain.fetchOrgReviewPage(org.chainID, { before, limit });
-    return { reviews: await Promise.all(page.reviews.map(present)), nextBefore: page.nextBefore };
+    return { reviews: await presentAll(page.reviews), nextBefore: page.nextBefore };
   });
   return withAuthorNames(page);
+}
+
+// Presents a page of on-chain reviews (skipping documents whose copies were deleted).
+async function presentAll(reviews) {
+  const removed = await reportService.removedReviews(reviews.map((r) => r.address));
+  return Promise.all(reviews.map((r) => present(r, removed)));
 }
 
 // Each review with the org it's about (a user's or an author's list).
 async function withOrgs(page) {
   const orgs = await orgService.findByChainAddresses([...new Set(page.reviews.map((r) => r.data.organization.toBase58()))]);
-  const reviews = await Promise.all(
-    page.reviews.map(async (r) => ({ ...(orgs.get(r.data.organization.toBase58()) ?? {}), ...(await present(r)) }))
-  );
+  const presented = await presentAll(page.reviews);
+  const reviews = page.reviews.map((r, i) => ({ ...(orgs.get(r.data.organization.toBase58()) ?? {}), ...presented[i] }));
   return { reviews, nextBefore: page.nextBefore };
 }
 
@@ -255,17 +264,7 @@ export async function setMyUsername(user, username) {
 /** One page of a user's reviews, newest first, each with the org it's about. */
 export async function getUserReviewPage(userId, { before, limit }) {
   const page = await cachedPage("user", userId, `${before ?? "first"}:${limit}`, async () => {
-    const page = await chain.fetchUserReviewPage(userChainId(userId), { before, limit });
-    const orgs = await orgService.findByChainAddresses([
-      ...new Set(page.reviews.map((r) => r.data.organization.toBase58())),
-    ]);
-    const reviews = await Promise.all(
-      page.reviews.map(async (r) => ({
-        ...(orgs.get(r.data.organization.toBase58()) ?? {}),
-        ...(await present(r)),
-      }))
-    );
-    return { reviews, nextBefore: page.nextBefore };
+    return withOrgs(await chain.fetchUserReviewPage(userChainId(userId), { before, limit }));
   });
   return withAuthorNames(page);
 }

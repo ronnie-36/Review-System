@@ -266,6 +266,88 @@ export async function backUpMedia(cids) {
   }
 }
 
+// --- Removal (serious moderation cases) -------------------------------------------------------
+
+const REMOVED_SET = "ipfs:removed"; // CIDs we deleted on purpose: never repaired or re-cached
+
+async function deletePinataCopies(cid) {
+  const res = await fetch(`${PINATA_API}/files/public?cid=${encodeURIComponent(cid)}&limit=100`, {
+    headers: pinataAuth(),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Pinata lookup: HTTP ${res.status}`);
+  const files = (await res.json()).data?.files ?? [];
+  for (const file of files) {
+    const del = await fetch(`${PINATA_API}/files/public/${encodeURIComponent(file.id)}`, {
+      method: "DELETE",
+      headers: pinataAuth(),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!del.ok && del.status !== 404) throw new Error(`Pinata delete: HTTP ${del.status}`);
+  }
+  return files.length;
+}
+
+async function deleteFilebaseDocument(cid) {
+  try {
+    await filebaseRequest("DELETE", `${cid}.car`);
+  } catch (err) {
+    if (!/HTTP 404/.test(err.message)) throw err;
+  }
+}
+
+async function deleteFilebasePins(cid) {
+  const auth = { Authorization: `Bearer ${filebasePinningToken()}` };
+  const res = await fetch(`${config.FILEBASE_PINNING_API}/pins?cid=${encodeURIComponent(cid)}`, {
+    headers: auth,
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Filebase pin lookup: HTTP ${res.status}`);
+  for (const pin of (await res.json()).results ?? []) {
+    const del = await fetch(`${config.FILEBASE_PINNING_API}/pins/${encodeURIComponent(pin.requestid)}`, {
+      method: "DELETE",
+      headers: auth,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!del.ok && del.status !== 404) throw new Error(`Filebase unpin: HTTP ${del.status}`);
+  }
+}
+
+/**
+ * Deletes our stored copies of a review document and its media: Pinata files, the Filebase
+ * document (and media pins, when media backup is on), our document cache and any queued repairs.
+ * The CIDs are remembered so nothing re-stores them. Copies other people keep elsewhere on IPFS,
+ * and gateway caches, are out of our hands.
+ * Returns one { cid, step, ok, error? } per step; safe to run again to retry failures.
+ */
+export async function removeStoredCopies(docCid, mediaCids = []) {
+  const steps = [];
+  const run = async (cid, step, fn) => {
+    try {
+      await fn();
+      steps.push({ cid, step, ok: true });
+    } catch (err) {
+      steps.push({ cid, step, ok: false, error: err.message });
+    }
+  };
+  for (const cid of [docCid, ...mediaCids]) {
+    await run(cid, "remember", () => kv.addToSet(REMOVED_SET, cid));
+  }
+  await run(docCid, "pinata", () => deletePinataCopies(docCid));
+  await run(docCid, "filebase", () => deleteFilebaseDocument(docCid));
+  await run(docCid, "cache", async () => {
+    await kv.del(docCacheKey(docCid));
+    await kv.removeFromSet(REPLICATION_QUEUE, `doc:pinata:${docCid}`);
+    await kv.removeFromSet(REPLICATION_QUEUE, `doc:filebase:${docCid}`);
+  });
+  for (const cid of mediaCids) {
+    await run(cid, "pinata", () => deletePinataCopies(cid));
+    if (mediaBackupEnabled()) await run(cid, "filebase", () => deleteFilebasePins(cid));
+    await run(cid, "queue", () => kv.removeFromSet(REPLICATION_QUEUE, `media:filebase:${cid}`));
+  }
+  return steps;
+}
+
 // --- Repairs --------------------------------------------------------------------------------
 
 /** Records a missing copy: kind "doc" | "media", provider "pinata" | "filebase". */
@@ -274,6 +356,7 @@ export async function queueRepair(kind, provider, cid) {
 }
 
 async function repair(kind, provider, cid) {
+  if ((await kv.setMembers(REMOVED_SET)).includes(cid)) return true; // deleted on purpose: drop it
   if (kind === "media") {
     if (provider !== "filebase" || !mediaBackupEnabled()) return false; // leave it queued
     await filebasePinByCid(cid, `media-${cid}`);

@@ -5,7 +5,8 @@ import { StarInput } from "../components/Stars.jsx";
 import ReviewCard from "../components/ReviewCard.jsx";
 
 afterEach(cleanup);
-vi.mock("../lib/session.jsx", () => ({ useAuth: () => ({ signedIn: true, needsPhone: false }) }));
+const ME = "MyAuthor1111111111111111111111111111111111";
+vi.mock("../lib/session.jsx", () => ({ useAuth: () => ({ signedIn: true, needsPhone: false, user: { authorAddress: ME } }) }));
 
 describe("StarInput", () => {
   it("is a labelled radio group", () => {
@@ -35,6 +36,9 @@ describe("ReviewCard", () => {
     expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
     unmount();
     render(<MemoryRouter><ReviewCard review={{ ...review, earlier: [] }} place mine /></MemoryRouter>);
+    expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
+    cleanup();
+    render(<MemoryRouter><ReviewCard review={{ ...review, earlier: [], author: ME }} /></MemoryRouter>);
     expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
   });
   it("shows a hidden review as a placeholder with the reason, keeping the rating and proof", () => {

@@ -34,6 +34,7 @@ export function AuthProvider({ children }) {
       // A Google sign-in counts as fully signed in once a phone number is verified.
       signedIn: Boolean(user?.hasPhone),
       needsPhone: Boolean(user && !user.hasPhone),
+      isAdmin: Boolean(user?.isAdmin),
       refresh,
       signOut,
     }),
