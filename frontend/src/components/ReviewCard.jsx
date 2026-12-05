@@ -4,6 +4,8 @@ import { explorerUrl, formatDate, shortAddress } from "../lib/format.js";
 import useFallbackUrl from "../lib/useFallbackUrl.js";
 import { StarSealIcon } from "./Icons.jsx";
 import Lightbox from "./Lightbox.jsx";
+import Avatar from "./Avatar.jsx";
+import { displayName } from "../lib/identity.js";
 
 function Photo({ item, onOpen }) {
   const [src, onError] = useFallbackUrl(item);
@@ -79,19 +81,30 @@ function Body({ review }) {
 }
 
 /**
- * One review (with the same person's earlier, replaced reviews folded underneath). `place` shows
- * which organisation it's about and labels the folded reviews as yours (My reviews).
+ * One review (with the same person's earlier, replaced reviews folded underneath).
+ * - On a place's page it shows who wrote it (pseudonym or username, linking to their profile).
+ * - `place`: lists across places (My reviews, profiles) show the place instead; `mine` labels the
+ *   folded reviews as yours.
  */
-export default function ReviewCard({ review, place }) {
+export default function ReviewCard({ review, place, mine }) {
   const n = review.earlier?.length ?? 0;
   const earlierLabel = place
-    ? n === 1 ? "Your earlier review of this place" : `Your ${n} earlier reviews of this place`
+    ? mine
+      ? n === 1 ? "Your earlier review of this place" : `Your ${n} earlier reviews of this place`
+      : n === 1 ? "Earlier review of this place" : `${n} earlier reviews of this place`
     : n === 1 ? "Earlier review by the same person" : `${n} earlier reviews by the same person`;
   return (
     <article className="card review">
       {place && review.orgID && (
         <Link to={`/place/${review.orgID}`} style={{ fontWeight: 700, fontSize: 17, color: "var(--text)", textDecoration: "none" }}>
           {review.name || "A place"}
+        </Link>
+      )}
+      {!place && review.author && (
+        <Link to={`/u/${review.author}`} className="author">
+          <Avatar address={review.author} size={30} />
+          <span className="author-name">{displayName(review.author, review.authorName)}</span>
+          {!review.authorName && <span className="author-kind">pseudonym</span>}
         </Link>
       )}
       <div className="review-head">

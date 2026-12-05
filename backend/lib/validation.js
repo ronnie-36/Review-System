@@ -150,3 +150,18 @@ export const nearbyQuery = z.object({
 export const sendOtpBody = z.object({ phone });
 export const verifyOtpBody = z.object({ phone, otp });
 export const orgSearchBody = z.object({ place_id: placeId });
+
+// Public usernames: 3-20 characters, lowercase letters, digits, dots and underscores; starts with
+// a letter, doesn't end with a dot or underscore. Words that would let someone pose as Starstone
+// or as a place's official account are refused.
+const RESERVED_USERNAME = /admin|starstone|official|support|moderat|staff|verified|^(?:help|team|root|system|api|www|me|null|undefined|anonymous|mod)$/;
+export const username = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z][a-z0-9._]{1,18}[a-z0-9]$/, "Use 3-20 letters, numbers, dots or underscores, starting with a letter")
+  .refine((u) => !/[._]{2}/.test(u), "Dots and underscores can't be next to each other")
+  .refine((u) => !RESERVED_USERNAME.test(u), "That username isn't available");
+export const usernameBody = z.strictObject({ username: username.nullable() });
+// A public author address (base58 Solana address).
+export const authorAddress = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "Invalid address");

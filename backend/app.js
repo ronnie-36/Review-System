@@ -12,6 +12,7 @@ import { apiLimiter } from "./middleware/rateLimits.js";
 import authRouter from "./routes/auth.js";
 import reviewRouter from "./routes/review.js";
 import orgRouter from "./routes/org.js";
+import profileRouter from "./routes/profile.js";
 
 const app = express();
 
@@ -32,6 +33,7 @@ app.get("/health", (req, res) => res.json({ status: "ok" }));
 app.use("/auth", authRouter);
 app.use("/review", reviewRouter);
 app.use("/org", orgRouter);
+app.use("/profile", profileRouter);
 
 app.use(notFound);
 app.use(errorHandler);

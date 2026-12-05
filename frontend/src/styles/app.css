@@ -130,6 +130,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .review-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; }
 .review-head .score { font-family: var(--font-display); font-weight: 700; font-size: 18px; }
 .review-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.author { display: inline-flex; align-items: center; gap: 10px; align-self: flex-start; color: var(--text); text-decoration: none; font-weight: 600; font-size: 15px; }
+.author:hover .author-name { text-decoration: underline; }
+.author-kind { font-size: 12px; font-weight: 500; color: var(--muted); }
+.profile-head { display: flex; align-items: center; gap: 18px; max-width: 1200px; width: 100%; margin: 0 auto; padding-top: 8px; }
+.profile-card { display: flex; flex-direction: column; gap: 14px; }
 .proof-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--ink); border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; margin-left: auto; }
 .proof-link { align-self: flex-start; font-size: 13px; font-weight: 600; }
 .earlier { border-top: 1px solid var(--line); padding-top: 10px; }
