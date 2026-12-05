@@ -7,6 +7,7 @@ import * as chain from "./chainService.js";
 import * as moderation from "./moderationService.js";
 import * as ipfs from "./ipfsService.js";
 import * as orgService from "./orgService.js";
+import * as reportService from "./reportService.js";
 import * as userService from "./userService.js";
 
 // Review lists can be cached for a while: only this backend can write reviews (the program is
@@ -31,10 +32,13 @@ const bumpVersions = (orgId, userId) =>
     kv.incr(versionKey("author", chain.userPda(userChainId(userId)).toBase58())),
   ]).catch(() => {});
 
-// Usernames are added after the cache, so a new or changed username shows up at once.
+// Usernames and hides are added after the cache, so changes to them show up at once.
 async function withAuthorNames(page) {
-  const names = await userService.usernamesByAuthor(page.reviews.map((r) => r.author));
-  return { ...page, reviews: page.reviews.map((r) => ({ ...r, authorName: names.get(r.author) ?? null })) };
+  const [names, reviews] = await Promise.all([
+    userService.usernamesByAuthor(page.reviews.map((r) => r.author)),
+    reportService.withHides(page.reviews),
+  ]);
+  return { ...page, reviews: reviews.map((r) => ({ ...r, authorName: names.get(r.author) ?? null })) };
 }
 
 // The cache is an optimisation: if Redis is down, read and write straight through.
@@ -223,16 +227,14 @@ export async function getAuthorPage(address, { before, limit }) {
   } catch {
     throw createError(404, "We couldn't find that profile.");
   }
-  const [page, names] = await Promise.all([
-    cachedPage("author", address, `${before ?? "first"}:${limit}`, async () => {
-      const page = await chain.fetchAuthorReviewPage(author, { before, limit });
-      return { ...(await withOrgs(page)), reviewCount: page.count };
-    }),
-    userService.usernamesByAuthor([address]),
-  ]);
-  if (!page.reviewCount && !names.get(address)) throw createError(404, "We couldn't find that profile.");
-  const username = names.get(address) ?? null;
-  return { address, username, ...page, reviews: page.reviews.map((r) => ({ ...r, authorName: username })) };
+  const page = await cachedPage("author", address, `${before ?? "first"}:${limit}`, async () => {
+    const page = await chain.fetchAuthorReviewPage(author, { before, limit });
+    return { ...(await withOrgs(page)), reviewCount: page.count };
+  });
+  const named = await withAuthorNames(page);
+  const username = (await userService.usernamesByAuthor([address])).get(address) ?? null;
+  if (!page.reviewCount && !username) throw createError(404, "We couldn't find that profile.");
+  return { address, username, ...named };
 }
 
 /** The signed-in user's public identity: their author address and username. */

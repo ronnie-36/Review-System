@@ -3,11 +3,12 @@ import config from "../config/env.js";
 import { z } from "zod";
 import { requireUser } from "../middleware/auth.js";
 import { validate } from "../middleware/errors.js";
-import { contentCheckLimiter, reviewWriteLimiter, uploadLimiter } from "../middleware/rateLimits.js";
+import { contentCheckLimiter, reportLimiter, reviewWriteLimiter, uploadLimiter } from "../middleware/rateLimits.js";
 import { onceForKey } from "../lib/idempotency.js";
-import { entityId, MEDIA_RULES, mediaKindOf, newReview, pageQuery, reviewTextCheck, uploadRequest } from "../lib/validation.js";
+import { entityId, MEDIA_RULES, mediaKindOf, newReview, pageQuery, reportBody, reviewTextCheck, uploadRequest } from "../lib/validation.js";
 import * as ipfs from "../services/ipfsService.js";
 import * as moderation from "../services/moderationService.js";
+import * as reportService from "../services/reportService.js";
 import * as reviewService from "../services/reviewService.js";
 
 const router = express.Router();
@@ -42,6 +43,13 @@ router.post("/add", requireUser(), reviewWriteLimiter, validate(newReview), asyn
     res.set("Timing-Allow-Origin", config.FRONTEND_LINK);
     return { status: "success", reviewID };
   });
+});
+
+// @route POST /review/report {review, reason, note} -> {ok: true}. Signed-in users with a verified
+// phone only. A person decides each report (scripts/moderate.js) and logs it publicly.
+router.post("/report", requireUser(), reportLimiter, validate(reportBody), async (req, res) => {
+  await reportService.reportReview(req.user, req.body);
+  res.json({ ok: true });
 });
 
 // @route GET /review/eligibility/:id -> { canReview, nextAllowedAt, current } for the signed-in user

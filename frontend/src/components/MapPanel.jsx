@@ -60,7 +60,7 @@ function TrustCard() {
       <ShieldIcon />
       <div>
         <h2>Why you can trust these reviews</h2>
-        <p>Every review is recorded on a public blockchain the moment it's posted. Nobody, including us or the place itself, can edit or delete it.</p>
+        <p>Every review is recorded on a public blockchain the moment it's posted. Nobody, including us or the place itself, can edit or delete it. Rule-breaking content can be hidden, and <Link to="/moderation">every decision is public</Link>.</p>
       </div>
       <button type="button" className="map-trust-close" aria-label="Hide this" aria-expanded="true" onClick={() => toggle(true)}>
         <CloseIcon />

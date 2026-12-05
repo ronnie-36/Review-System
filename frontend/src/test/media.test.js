@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CAPTION_MAX, MEDIA, PER_KIND, TEXT_MAX, kindOf, mimeOf } from "../lib/media.js";
-import { CAPTION_MAX as API_CAPTION_MAX, MEDIA_PER_KIND, MEDIA_RULES, REVIEW_TEXT_MAX } from "../../../backend/lib/validation.js";
+import { REPORT_REASONS } from "../lib/reports.js";
+import { CAPTION_MAX as API_CAPTION_MAX, MEDIA_PER_KIND, MEDIA_RULES, REPORT_REASONS as API_REASONS, REVIEW_TEXT_MAX } from "../../../backend/lib/validation.js";
 
 describe("media limits mirror the backend", () => {
   it("has the same kinds, types and sizes", () => {
@@ -28,5 +29,11 @@ describe("file kinds", () => {
   it("refuses unsupported files", () => {
     expect(kindOf(file("logo.svg", "image/svg+xml"))).toBeNull();
     expect(kindOf(file("notes.pdf", "application/pdf"))).toBeNull();
+  });
+});
+
+describe("report reasons mirror the backend", () => {
+  it("has the same reasons and wording", () => {
+    expect(REPORT_REASONS).toEqual(API_REASONS);
   });
 });

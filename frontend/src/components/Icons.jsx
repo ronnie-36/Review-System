@@ -31,3 +31,9 @@ export const LockIcon = ({ size = 22 }) => (
 export const StarSealIcon = ({ size = 12 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.5L12 17.3l-5.9 3.2 1.3-6.5-4.9-4.6 6.6-.8z" fill="currentColor" /></svg>
 );
+export const FlagIcon = ({ size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" {...base}><path d="M5 21V4M5 4h11l-2 4 2 4H5" /></svg>
+);
+export const HiddenIcon = ({ size = 20 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" {...base} style={{ flex: "none", marginTop: 1 }}><path d="M3 12s3.5-7 9-7 9 7 9 7-3.5 7-9 7-9-7-9-7z" /><path d="M4 4l16 16" /></svg>
+);

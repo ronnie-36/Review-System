@@ -103,6 +103,7 @@ export function NavDrawer({ open, onClose }) {
         <nav className="drawer-links" aria-label="Main">
           <NavLink to="/" end onClick={onClose}>Explore map</NavLink>
           {signedIn && <NavLink to="/me" onClick={onClose}>My reviews</NavLink>}
+          <NavLink to="/moderation" onClick={onClose}>Moderation log</NavLink>
         </nav>
         <div className="drawer-appearance">
           <span className="drawer-label">Appearance</span>

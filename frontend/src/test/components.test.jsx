@@ -1,8 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { StarInput } from "../components/Stars.jsx";
 import ReviewCard from "../components/ReviewCard.jsx";
+
+afterEach(cleanup);
+vi.mock("../lib/session.jsx", () => ({ useAuth: () => ({ signedIn: true, needsPhone: false }) }));
 
 describe("StarInput", () => {
   it("is a labelled radio group", () => {
@@ -26,6 +29,22 @@ describe("ReviewCard", () => {
     expect(screen.getByText("RECORDED ON-CHAIN")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /View proof/ })[0]).toHaveAttribute("href", expect.stringContaining(review.reviewID));
     expect(screen.getByText("Earlier review by the same person")).toBeInTheDocument();
+  });
+  it("has a Report button, except on your own reviews", () => {
+    const { unmount } = render(<MemoryRouter><ReviewCard review={{ ...review, earlier: [] }} /></MemoryRouter>);
+    expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
+    unmount();
+    render(<MemoryRouter><ReviewCard review={{ ...review, earlier: [] }} place mine /></MemoryRouter>);
+    expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
+  });
+  it("shows a hidden review as a placeholder with the reason, keeping the rating and proof", () => {
+    const hidden = { ...review, earlier: [], text: "", hidden: { reason: "personal", label: "Shares someone's personal details", at: "2026-12-04T10:00:00Z" } };
+    render(<MemoryRouter><ReviewCard review={hidden} /></MemoryRouter>);
+    expect(screen.getByText(/Hidden by Starstone: shares someone's personal details/)).toBeInTheDocument();
+    expect(screen.getByLabelText("4 out of 5")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See the decision" })).toHaveAttribute("href", `/moderation?review=${review.reviewID}`);
+    expect(screen.getByRole("link", { name: /View proof/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
   });
   it("says so when the text can't be verified", () => {
     render(<MemoryRouter><ReviewCard review={{ ...review, earlier: [], contentUnavailable: true, text: undefined }} /></MemoryRouter>);
