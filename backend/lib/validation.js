@@ -130,7 +130,7 @@ export const idempotencyKey = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/, "Invali
 
 // ?limit=10&before=N on review lists (before = the nextBefore cursor from the previous page).
 export const pageQuery = z.object({
-  limit: z.coerce.number().int().min(1).max(50).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
   before: z.coerce.number().int().min(1).optional(),
 });
 

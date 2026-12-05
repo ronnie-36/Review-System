@@ -1,0 +1,125 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { toast } from "react-toastify";
+import { maskPhone } from "../lib/format.js";
+import { useAuth } from "../lib/session.jsx";
+import { CloseIcon } from "./Icons.jsx";
+import { LogoMark } from "./Logo.jsx";
+
+/** Where the account links point, and signing out. Shared by the top bar and the phone menu. */
+function useNav() {
+  const auth = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const next = encodeURIComponent(location.pathname + location.search);
+  const signInTo = auth.needsPhone ? `/addphone?next=${next}` : `/login?next=${next}`;
+  const signOut = async () => {
+    navigate("/"); // first, so signed-in-only pages don't redirect to sign-in
+    await auth.signOut();
+    toast.success("Signed out");
+  };
+  return { ...auth, signInTo, signOut, pathname: location.pathname };
+}
+
+export const MenuIcon = ({ size = 22 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+    <path d="M4 7h16M4 12h16M4 17h16" />
+  </svg>
+);
+
+/** Phone navigation: a sheet that slides in from the right (a modal <dialog>). */
+export function NavDrawer({ open, onClose }) {
+  const ref = useRef(null);
+  const { signedIn, needsPhone, loading, user, signInTo, signOut, pathname } = useNav();
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal?.();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  // Close when the page changes (a link was followed).
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    onClose();
+  }, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <dialog ref={ref} className="drawer" aria-label="Menu" onClose={onClose} onCancel={onClose} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="drawer-panel">
+        <div className="drawer-head">
+          <Link to="/" className="brand" style={{ color: "var(--on-ink)" }} onClick={onClose}>
+            <LogoMark size={30} onDark />
+            Starstone
+          </Link>
+          <button type="button" className="drawer-close" aria-label="Close menu" onClick={onClose}>
+            <CloseIcon size={20} />
+          </button>
+        </div>
+        {signedIn && user?.phone && <p className="drawer-who">Signed in with {maskPhone(user.phone)}</p>}
+        <nav className="drawer-links" aria-label="Main">
+          <NavLink to="/" end onClick={onClose}>Explore map</NavLink>
+          {signedIn && <NavLink to="/me" onClick={onClose}>My reviews</NavLink>}
+        </nav>
+        <div className="drawer-foot">
+          {!loading && !signedIn && (
+            <Link to={signInTo} className="btn btn-bright btn-lg btn-block" onClick={onClose}>
+              {needsPhone ? "Finish signing in" : "Sign in"}
+            </Link>
+          )}
+          {signedIn && (
+            <button type="button" className="btn btn-outline-light btn-lg btn-block" onClick={() => { onClose(); signOut(); }}>
+              Sign out
+            </button>
+          )}
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+/** The menu button for phones; owns its drawer. `className` places it (map overlay or top bar). */
+export function MenuButton({ className = "menu-button" }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className={className} aria-label="Menu" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+        <MenuIcon />
+      </button>
+      <NavDrawer open={open} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+/**
+ * The navigation row inside a dark slab. `brand` shows the logo (pages without the map). On phones
+ * the links fold into a menu button; next to the map the whole row hides (the map has the button).
+ */
+export default function TopBar({ brand = false }) {
+  const { signedIn, loading, needsPhone, signInTo, signOut } = useNav();
+  return (
+    <header className={`topbar${brand ? "" : " topbar-map"}`}>
+      {brand && (
+        <Link to="/" className="brand" aria-label="Starstone home">
+          <LogoMark size={30} onDark />
+          <span>Starstone</span>
+        </Link>
+      )}
+      <span className="spacer" />
+      <div className="topbar-links">
+        <NavLink to="/" end className="navlink">Explore map</NavLink>
+        {signedIn && <NavLink to="/me" className="navlink">My reviews</NavLink>}
+        {!loading && !signedIn && (
+          <Link to={signInTo} className="btn btn-outline-light">{needsPhone ? "Finish signing in" : "Sign in"}</Link>
+        )}
+        {signedIn && <button type="button" className="btn btn-outline-light" onClick={signOut}>Sign out</button>}
+      </div>
+      <MenuButton className="menu-button menu-button-dark" />
+    </header>
+  );
+}

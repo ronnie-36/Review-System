@@ -41,14 +41,11 @@ router.get("/eligibility/:id", requireUser(), validate(z.object({ id: entityId }
   res.json(await reviewService.getEligibility(req.validated.params.id, req.user.id));
 });
 
-// Without ?limit the list endpoints return the whole list as a plain array, the shape the
-// pre-redesign frontend expects. TODO: remove once the redesigned frontend has shipped.
-const sendPage = (req, res, page) => res.json(req.validated.query.limit ? page : page.reviews);
-
-// @route GET /review/byuser?limit=10&before=N -> the signed-in user's reviews, newest first
+// @route GET /review/byuser?limit=10&before=N -> { reviews, nextBefore }: the signed-in user's
+// reviews, newest first
 router.get("/byuser", requireUser(), validate(pageQuery, "query"), async (req, res) => {
-  const { limit = Infinity, before } = req.validated.query;
-  sendPage(req, res, await reviewService.getUserReviewPage(req.user.id, { limit, before }));
+  const { limit, before } = req.validated.query;
+  res.json(await reviewService.getUserReviewPage(req.user.id, { limit, before }));
 });
 
 // @route GET /review/byorg/:id?limit=10&before=N -> { reviews, nextBefore }, newest first
@@ -57,8 +54,8 @@ router.get(
   validate(z.object({ id: entityId }), "params"),
   validate(pageQuery, "query"),
   async (req, res) => {
-    const { limit = Infinity, before } = req.validated.query;
-    sendPage(req, res, await reviewService.getOrgReviewPage(req.validated.params.id, { limit, before }));
+    const { limit, before } = req.validated.query;
+    res.json(await reviewService.getOrgReviewPage(req.validated.params.id, { limit, before }));
   }
 );
 
