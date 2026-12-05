@@ -1,6 +1,6 @@
 import { getPool, query } from "../config/db.js";
 
-const COLUMNS = "id, firstName, lastName, email, phone";
+const COLUMNS = "id, firstName, lastName, email, phone, username";
 
 const first = (rows) => rows[0] ?? null;
 
@@ -60,4 +60,32 @@ export const toPublicProfile = (user) => ({
   email: user.email,
   phone: user.phone,
   hasPhone: Boolean(user.phone),
+  username: user.username ?? null,
 });
+
+// --- Public profiles ----------------------------------------------------------------------------
+
+/**
+ * Sets (or with null, removes) a user's public username, recording their author address with it.
+ * Returns false if another user has that username.
+ */
+export async function setUsername(id, username, authorAddress) {
+  try {
+    await query("UPDATE users SET username = ?, authorAddress = ? WHERE id = ?", [username, authorAddress, id]);
+    return true;
+  } catch (err) {
+    if (err.code === "ER_DUP_ENTRY") return false;
+    throw err;
+  }
+}
+
+/** Usernames by author address, for the addresses that have one. */
+export async function usernamesByAuthor(addresses) {
+  const unique = [...new Set(addresses)].filter(Boolean);
+  if (unique.length === 0) return new Map();
+  const rows = await query(
+    `SELECT authorAddress, username FROM users WHERE username IS NOT NULL AND authorAddress IN (${unique.map(() => "?").join(", ")})`,
+    unique
+  );
+  return new Map(rows.map((r) => [r.authorAddress, r.username]));
+}

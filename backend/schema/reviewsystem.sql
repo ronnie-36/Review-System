@@ -12,10 +12,17 @@ CREATE TABLE IF NOT EXISTS `users` (
   -- NULL (not '') when absent, so the UNIQUE indexes allow many users without one.
   `email`     varchar(255) DEFAULT NULL,
   `phone`     varchar(20)  DEFAULT NULL,  -- E.164, e.g. +919876543210
+  -- Optional public username (lowercase). Shown on reviews instead of the generated pseudonym.
+  `username`  varchar(20)  DEFAULT NULL,
+  -- The user's public on-chain account (user PDA, base58) = `author` on reviews. Stored with the
+  -- username so reviews can show it; NULL until a username is set.
+  `authorAddress` varchar(44) DEFAULT NULL,
   `createdAt` timestamp    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `users_email_unique` (`email`),
-  UNIQUE KEY `users_phone_unique` (`phone`)
+  UNIQUE KEY `users_phone_unique` (`phone`),
+  UNIQUE KEY `users_username_unique` (`username`),
+  UNIQUE KEY `users_author_unique` (`authorAddress`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS `Organization` (

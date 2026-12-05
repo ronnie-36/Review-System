@@ -52,3 +52,30 @@ describe("format", () => {
     expect(explorerUrl("Abc")).toBe("https://explorer.solana.com/address/Abc?cluster=devnet");
   });
 });
+
+import { avatarSpec, displayName, pseudonym } from "../lib/identity.js";
+
+describe("identity", () => {
+  const a = "9xkpaNAkmRK3iGxy22TYxuGSbFc9XTu9F1nN1A3sEgV1";
+  it("gives each address a stable pseudonym and avatar", () => {
+    expect(pseudonym(a)).toBe(pseudonym(a));
+    expect(pseudonym(a)).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+ \d{2}$/);
+    expect(pseudonym(a)).not.toBe(pseudonym("BPbL" + a.slice(4)));
+    expect(avatarSpec(a)).toEqual(avatarSpec(a));
+    expect(avatarSpec(a).cells.length).toBeGreaterThan(0);
+  });
+  it("prefers a chosen username", () => {
+    expect(displayName(a, "ravi_k")).toBe("ravi_k");
+    expect(displayName(a, null)).toBe(pseudonym(a));
+  });
+});
+
+describe("avatars", () => {
+  it("are never sparse", () => {
+    for (let i = 0; i < 300; i++) {
+      const address = `Addr${i}x${(i * 7919).toString(36)}`;
+      const unique = new Set(avatarSpec(address).cells.map(([x, y]) => `${x},${y}`));
+      expect(unique.size).toBeGreaterThanOrEqual(8); // 6+ of 15 pattern cells, mirrored
+    }
+  });
+});

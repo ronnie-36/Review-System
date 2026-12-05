@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { toast } from "react-toastify";
+import ProfileCard from "../components/ProfileCard.jsx";
 import ReviewCard from "../components/ReviewCard.jsx";
 import TopBar from "../components/TopBar.jsx";
 import Spinner, { LoadingPage } from "../components/Spinner.jsx";
@@ -80,7 +81,7 @@ export default function MyReviews() {
               <Link to="/" className="btn btn-primary">Find a place on the map</Link>
             </div>
           ) : (
-            places.map((review) => <ReviewCard key={review.reviewID} review={review} place />)
+            places.map((review) => <ReviewCard key={review.reviewID} review={review} place mine />)
           )}
           {nextBefore && (
             <button type="button" className="btn btn-outline" style={{ alignSelf: "center" }} disabled={loadingMore} onClick={loadMore}>
@@ -89,16 +90,19 @@ export default function MyReviews() {
           )}
         </section>
 
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <ProfileCard />
         <aside className="card-soft" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <h2 style={{ fontSize: 18 }}>Your identity stays private</h2>
           <p className="small" style={{ margin: 0, color: "#3f4f56" }}>
-            Other people see your reviews, never your name or number. On-chain, your reviews are signed by a random-looking ID that can't be traced back to you.
+            Other people see your reviews with your username or generated name, never your real name or number. On-chain, your reviews are signed by a random-looking ID that can't be traced back to you.
           </p>
           <p className="small" style={{ margin: 0, color: "#3f4f56" }}>
             Changed your mind about a place? You can post an updated review 30 days after your last one. Your new review replaces your earlier rating, and the earlier one stays visible.
           </p>
           {list && list.length > 0 && <p className="small muted" style={{ margin: 0 }}>{counted} of these count toward a place's rating.</p>}
         </aside>
+        </div>
       </div>
     </div>
   );
