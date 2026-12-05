@@ -190,3 +190,13 @@ export const decisionBody = z.strictObject({
   reason: reportReason.optional(),
   note: z.string().trim().min(1, "Write a public note explaining the decision").max(500, "Keep the note under 500 characters"),
 });
+// GET /admin/cases
+export const adminCasesQuery = z.object({
+  tab: z.enum(["reports", "hidden", "decided"]).default("reports"),
+  q: z.string().trim().max(100).optional(),
+  reason: reportReason.optional(),
+  action: z.enum(["hide", "restore", "keep", "remove"]).optional(),
+  org: entityId.optional(),
+  sort: z.enum(["newest", "oldest", "mostReported", "waitingLongest"]).optional(),
+  offset: z.coerce.number().int().min(0).default(0),
+});

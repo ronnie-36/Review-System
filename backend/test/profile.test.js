@@ -57,12 +57,17 @@ test("admin: only ADMIN_PHONES; the API answers 404 to everyone else", async () 
   } finally {
     config.adminPhones.pop();
   }
-  assert.equal((await request(app).get("/admin/reports")).status, 404);
+  assert.equal((await request(app).get("/admin/cases")).status, 404);
+  assert.equal((await request(app).get("/admin/counts")).status, 404);
   assert.equal((await request(app).post("/admin/decide").send({})).status, 404);
 });
 
-test("admin decisions need a known action and a public note", async () => {
-  const { decisionBody } = await import("../lib/validation.js");
+test("admin decisions need a known action and a public note; case lists validate their filters", async () => {
+  const { adminCasesQuery, decisionBody } = await import("../lib/validation.js");
+  assert.deepEqual(adminCasesQuery.parse({}), { tab: "reports", offset: 0 });
+  assert.ok(adminCasesQuery.safeParse({ tab: "decided", action: "keep", sort: "oldest", q: "pizza" }).success);
+  assert.equal(adminCasesQuery.safeParse({ tab: "everything" }).success, false);
+  assert.equal(adminCasesQuery.safeParse({ reason: "disagree" }).success, false);
   const review = "59DZA5Xm9xJKR2ycqQCEAjZMAAjt12gLeUJRGx6ubgDc";
   assert.ok(decisionBody.safeParse({ review, action: "remove", reason: "personal", note: "Shared a phone number." }).success);
   assert.equal(decisionBody.safeParse({ review, action: "delete", note: "x" }).success, false);

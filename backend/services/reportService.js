@@ -20,9 +20,11 @@ export async function reportReview(user, { review, reason, note }) {
   if (found.author === chain.userPda(userChainId(user.id)).toBase58()) {
     throw createError(400, "You can't report your own review.");
   }
-  await query("INSERT IGNORE INTO ReviewReport (reviewAddress, reporterId, reason, note) VALUES (?, ?, ?, ?)", [
+  const org = (await orgService.findByChainAddresses([found.data.organization.toBase58()])).values().next().value;
+  await query("INSERT IGNORE INTO ReviewReport (reviewAddress, reporterId, orgID, reason, note) VALUES (?, ?, ?, ?, ?)", [
     review,
     user.id,
+    org?.orgID ?? null,
     reason,
     note || null,
   ]);
@@ -221,25 +223,93 @@ export async function openReports() {
   return [...byReview].map(([reviewAddress, reports]) => ({ reviewAddress, reports })).sort((a, b) => b.reports.length - a.reports.length);
 }
 
-/** Hidden reviews' addresses, most recently hidden first: { addresses, total }. */
-export async function hiddenReviews({ offset = 0, limit = 20 } = {}) {
-  const [rows, [{ total }]] = await Promise.all([
-    query("SELECT reviewAddress FROM ReviewHide ORDER BY hiddenAt DESC, reviewAddress LIMIT ? OFFSET ?", [limit, offset]),
-    query("SELECT COUNT(*) AS total FROM ReviewHide"),
-  ]);
-  return { addresses: rows.map((r) => r.reviewAddress), total: Number(total) };
+// --- Admin lists ---------------------------------------------------------------------------------
+
+/** How many reviews are in each admin tab. */
+export async function adminCounts() {
+  const [row] = await query(
+    `SELECT (SELECT COUNT(DISTINCT reviewAddress) FROM ReviewReport WHERE resolvedAt IS NULL) AS reports,
+            (SELECT COUNT(*) FROM ReviewHide) AS hidden,
+            (SELECT COUNT(DISTINCT reviewAddress) FROM ModerationLog) AS decided`
+  );
+  return { reports: Number(row.reports), hidden: Number(row.hidden), decided: Number(row.decided) };
 }
 
-/** Reviews with any decision, most recently decided first: { addresses, total }. */
-export async function decidedReviews({ offset = 0, limit = 20 } = {}) {
-  const [rows, [{ total }]] = await Promise.all([
-    query(
-      "SELECT reviewAddress, MAX(id) AS last FROM ModerationLog GROUP BY reviewAddress ORDER BY last DESC LIMIT ? OFFSET ?",
-      [limit, offset]
+// Each tab's candidates come from the database: { reviewAddress, orgID, reason(s), times... }.
+const CANDIDATES = {
+  reports: async ({ reason }) => {
+    const rows = await query(
+      `SELECT reviewAddress, COUNT(*) AS reports, MIN(createdAt) AS firstAt, MAX(createdAt) AS lastAt,
+              MAX(orgID) AS orgID, GROUP_CONCAT(DISTINCT reason) AS reasons
+         FROM ReviewReport WHERE resolvedAt IS NULL GROUP BY reviewAddress
+         ${reason ? "HAVING SUM(reason = ?) > 0" : ""}`,
+      reason ? [reason] : []
+    );
+    return rows.map((r) => ({ ...r, reports: Number(r.reports), at: r.lastAt }));
+  },
+  hidden: async ({ reason }) =>
+    (
+      await query(
+        `SELECT h.reviewAddress, h.reason, h.hiddenAt AS at, h.contentRemovedAt,
+                (SELECT l.orgID FROM ModerationLog l WHERE l.reviewAddress = h.reviewAddress ORDER BY l.id DESC LIMIT 1) AS orgID
+           FROM ReviewHide h ${reason ? "WHERE h.reason = ?" : ""}`,
+        reason ? [reason] : []
+      )
     ),
-    query("SELECT COUNT(DISTINCT reviewAddress) AS total FROM ModerationLog"),
-  ]);
-  return { addresses: rows.map((r) => r.reviewAddress), total: Number(total) };
+  decided: async ({ reason, action }) => {
+    const where = [reason && "l.reason = ?", action && "l.action = ?"].filter(Boolean);
+    return query(
+      `SELECT l.reviewAddress, l.action, l.reason, l.orgID, l.createdAt AS at, l.id
+         FROM ModerationLog l JOIN (SELECT reviewAddress, MAX(id) AS id FROM ModerationLog GROUP BY reviewAddress) m ON m.id = l.id
+        ${where.length ? `WHERE ${where.join(" AND ")}` : ""}`,
+      [...(reason ? [reason] : []), ...(action ? [action] : [])]
+    );
+  },
+};
+
+const SORTS = {
+  newest: (a, b) => new Date(b.at) - new Date(a.at),
+  oldest: (a, b) => new Date(a.at) - new Date(b.at),
+  mostReported: (a, b) => b.reports - a.reports || new Date(a.firstAt) - new Date(b.firstAt),
+  waitingLongest: (a, b) => new Date(a.firstAt) - new Date(b.firstAt),
+};
+
+const SEARCH_LIMIT = 200; // search reads each candidate's content, so it looks at the first 200
+
+/** What a search matches in a case: the text, captions, place, reports' and decisions' notes, address. */
+const searchable = (c) =>
+  [
+    c.text,
+    ...["images", "videos", "audios"].flatMap((k) => c[k].map((m) => m.caption)),
+    c.org?.name,
+    ...c.reports.map((r) => r.note),
+    ...c.decisions.map((d) => d.note),
+    c.reviewID,
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .toLowerCase();
+
+/**
+ * One admin tab, filtered, searched, sorted and paged: { total, reviews, places }.
+ * `places` lists the places in this tab (before the place filter), for the filter menu.
+ */
+export async function adminCases({ tab, q, reason, action, org, sort, offset = 0, limit = 20 }) {
+  let candidates = await CANDIDATES[tab]({ reason, action });
+  const orgIDs = [...new Set(candidates.map((c) => c.orgID).filter(Boolean))];
+  const names = orgIDs.length ? await query("SELECT orgID, name FROM Organization WHERE orgID IN (?)", [orgIDs]) : [];
+  const places = names.map((o) => ({ orgID: o.orgID, name: o.name })).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+  if (org) candidates = candidates.filter((c) => c.orgID === org);
+  candidates.sort(SORTS[sort] ?? SORTS[tab === "reports" ? "mostReported" : "newest"]);
+
+  const details = (list) =>
+    Promise.all(list.map((c) => reviewForModeration(c.reviewAddress).catch(() => null))).then((r) => r.filter(Boolean));
+  const needle = q?.trim().toLowerCase();
+  if (!needle) {
+    return { total: candidates.length, reviews: await details(candidates.slice(offset, offset + limit)), places };
+  }
+  const matches = (await details(candidates.slice(0, SEARCH_LIMIT))).filter((c) => searchable(c).includes(needle));
+  return { total: matches.length, reviews: matches.slice(offset, offset + limit), places };
 }
 
 // --- The public log ------------------------------------------------------------------------------

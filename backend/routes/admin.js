@@ -3,34 +3,23 @@ import express from "express";
 import { z } from "zod";
 import { requireAdmin } from "../middleware/auth.js";
 import { validate } from "../middleware/errors.js";
-import { authorAddress, decisionBody } from "../lib/validation.js";
+import { adminCasesQuery, authorAddress, decisionBody } from "../lib/validation.js";
 import * as reportService from "../services/reportService.js";
 
 const router = express.Router();
 router.use(requireAdmin()); // 404 for everyone else, signed in or not
 
 const QUEUE_SIZE = 20;
-const listQuery = z.object({ offset: z.coerce.number().int().min(0).default(0) });
-const details = (addresses) =>
-  Promise.all(addresses.map((a) => reportService.reviewForModeration(a).catch(() => null))).then((r) => r.filter(Boolean));
 
-// @route GET /admin/reports -> { open, reviews: [review details] }: reviews with open reports,
-// most-reported first (the first 20)
-router.get("/reports", async (req, res) => {
-  const open = await reportService.openReports();
-  res.json({ open: open.length, reviews: await details(open.slice(0, QUEUE_SIZE).map((r) => r.reviewAddress)) });
+// @route GET /admin/counts -> { reports, hidden, decided }: how many reviews are in each tab
+router.get("/counts", async (req, res) => {
+  res.json(await reportService.adminCounts());
 });
 
-// @route GET /admin/hidden?offset=0 -> { total, reviews }: hidden reviews, most recently hidden first
-router.get("/hidden", validate(listQuery, "query"), async (req, res) => {
-  const { addresses, total } = await reportService.hiddenReviews({ offset: req.validated.query.offset, limit: QUEUE_SIZE });
-  res.json({ total, reviews: await details(addresses) });
-});
-
-// @route GET /admin/decided?offset=0 -> { total, reviews }: reviews with decisions, latest first
-router.get("/decided", validate(listQuery, "query"), async (req, res) => {
-  const { addresses, total } = await reportService.decidedReviews({ offset: req.validated.query.offset, limit: QUEUE_SIZE });
-  res.json({ total, reviews: await details(addresses) });
+// @route GET /admin/cases?tab=reports|hidden|decided&q=&reason=&action=&org=&sort=&offset=
+//   -> { total, reviews, places }. Search looks at text, captions, place, notes and the address.
+router.get("/cases", validate(adminCasesQuery, "query"), async (req, res) => {
+  res.json(await reportService.adminCases({ ...req.validated.query, limit: QUEUE_SIZE }));
 });
 
 // @route GET /admin/review/:address -> one review's details, reports and decisions

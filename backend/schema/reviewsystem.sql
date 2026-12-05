@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS `ReviewReport` (
   `id`            bigint unsigned NOT NULL AUTO_INCREMENT,
   `reviewAddress` varchar(44)  NOT NULL,   -- the review's on-chain address
   `reporterId`    varchar(32)  NOT NULL,   -- users.id; never shown publicly
+  `orgID`         varchar(32)  DEFAULT NULL,  -- the reviewed place (filtering on the admin page)
   `reason`        varchar(20)  NOT NULL,   -- lib/validation.js REPORT_REASONS
   `note`          varchar(300) DEFAULT NULL,
   `createdAt`     timestamp    NOT NULL DEFAULT CURRENT_TIMESTAMP,

@@ -185,68 +185,121 @@ function Case({ review, onDecided }) {
 }
 
 const TABS = [
-  ["reports", "Open reports", (r) => r.reports.some((p) => p.open)],
-  ["hidden", "Hidden", (r) => Boolean(r.hidden)],
-  ["decided", "Recently decided", () => true],
+  ["reports", "Open reports"],
+  ["hidden", "Hidden"],
+  ["decided", "Recently decided"],
 ];
-const LOADERS = { reports: () => admin.reports(), hidden: (offset) => admin.hidden(offset), decided: (offset) => admin.decided(offset) };
+const SORTS = {
+  reports: [["mostReported", "Most reported"], ["waitingLongest", "Waiting longest"], ["newest", "Newest report"]],
+  hidden: [["newest", "Recently hidden"], ["oldest", "Hidden longest"]],
+  decided: [["newest", "Latest decision"], ["oldest", "Oldest decision"]],
+};
+const ACTION_LABELS = [["hide", "Hidden"], ["keep", "Kept"], ["restore", "Shown again"], ["remove", "Copies deleted"]];
+const EMPTY = { reports: "No open reports.", hidden: "No hidden reviews.", decided: "No decisions yet." };
+const NO_FILTERS = { q: "", reason: "", action: "", org: "", sort: "" };
 
-/** One tab's list: loads on first view; decisions update cards in place. */
-function CaseList({ tab, empty, lists, setLists, onDecided }) {
-  const list = lists[tab];
+/** The text box updates the search a moment after typing stops. */
+function useDebounced(value, ms = 300) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return debounced;
+}
+
+function Toolbar({ tab, filters, setFilters, places }) {
+  const set = (key) => (e) => setFilters((f) => ({ ...f, [key]: e.target.value }));
+  const active = Object.entries(filters).some(([k, v]) => v && k !== "sort");
+  return (
+    <div className="admin-toolbar">
+      <input
+        className="input admin-search"
+        type="search"
+        placeholder="Search text, captions, places, notes"
+        aria-label="Search"
+        value={filters.q}
+        onChange={set("q")}
+      />
+      <select className="input" aria-label="Rule" value={filters.reason} onChange={set("reason")}>
+        <option value="">Any rule</option>
+        {Object.entries(REPORT_REASONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      <select className="input" aria-label="Place" value={filters.org} onChange={set("org")}>
+        <option value="">Any place</option>
+        {places.map((p) => <option key={p.orgID} value={p.orgID}>{p.name || "Unnamed place"}</option>)}
+      </select>
+      {tab === "decided" && (
+        <select className="input" aria-label="Decision" value={filters.action} onChange={set("action")}>
+          <option value="">Any decision</option>
+          {ACTION_LABELS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      )}
+      <select className="input" aria-label="Sort" value={filters.sort || SORTS[tab][0][0]} onChange={set("sort")}>
+        {SORTS[tab].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      {active && (
+        <button type="button" className="btn btn-outline admin-clear" onClick={() => setFilters(NO_FILTERS)}>Clear</button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Moderation for admins (ADMIN_PHONES): open reports, hidden reviews, recent decisions and any
+ * review by address, with search, filters and sorting (done on the server). Every decision can be
+ * changed later, except deleted copies.
+ */
+export default function Admin() {
+  useTitle("Moderation");
+  const { loading, isAdmin } = useAuth();
+  const [tab, setTab] = useState("reports");
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const q = useDebounced(filters.q);
+  const [counts, setCounts] = useState(null);
+  const [list, setList] = useState(undefined); // undefined = loading, null = failed, else { total, reviews, places }
   const [loadingMore, setLoadingMore] = useState(false);
+  const [lookup, setLookup] = useState("");
+  const [found, setFound] = useState(null);
+  const [finding, setFinding] = useState(false);
+
+  const query = { tab, q, reason: filters.reason, action: tab === "decided" ? filters.action : "", org: filters.org, sort: filters.sort };
+  const queryKey = JSON.stringify(query);
+  const refreshCounts = () => admin.counts().then(setCounts).catch(() => {});
 
   useEffect(() => {
-    if (list !== undefined) return;
-    LOADERS[tab](0)
-      .then((page) => setLists((l) => ({ ...l, [tab]: { total: page.total ?? page.open, reviews: page.reviews } })))
+    if (!isAdmin) return;
+    refreshCounts();
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    setList(undefined);
+    admin
+      .cases(JSON.parse(queryKey))
+      .then((page) => !cancelled && setList(page))
       .catch((err) => {
+        if (cancelled) return;
         toast.error(err.message);
-        setLists((l) => ({ ...l, [tab]: null }));
+        setList(null);
       });
-  }, [tab, list, setLists]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, queryKey]);
 
   async function loadMore() {
     setLoadingMore(true);
     try {
-      const page = await LOADERS[tab](list.reviews.length);
-      setLists((l) => ({ ...l, [tab]: { ...l[tab], reviews: [...l[tab].reviews, ...page.reviews] } }));
+      const page = await admin.cases({ ...query, offset: list.reviews.length });
+      setList((l) => ({ ...l, reviews: [...l.reviews, ...page.reviews] }));
     } catch (err) {
       toast.error(err.message);
     } finally {
       setLoadingMore(false);
     }
   }
-
-  if (list === undefined) return <Spinner label="Loading" />;
-  if (list === null) return <p className="card empty">This list couldn't be loaded.</p>;
-  if (list.reviews.length === 0) return <p className="card empty">{empty}</p>;
-  return (
-    <>
-      {list.reviews.map((r) => <Case key={r.reviewID} review={r} onDecided={onDecided} />)}
-      {tab !== "reports" && list.reviews.length < list.total && (
-        <button type="button" className="btn btn-outline" style={{ alignSelf: "center" }} disabled={loadingMore} onClick={loadMore}>
-          {loadingMore ? "Loading…" : "Load more"}
-        </button>
-      )}
-    </>
-  );
-}
-
-const EMPTY = { reports: "No open reports.", hidden: "No hidden reviews.", decided: "No decisions yet." };
-
-/**
- * Moderation for admins (ADMIN_PHONES): open reports, hidden reviews, recent decisions and any
- * review by address. Every decision can be changed later (except deleted copies).
- */
-export default function Admin() {
-  useTitle("Moderation");
-  const { loading, isAdmin } = useAuth();
-  const [tab, setTab] = useState("reports");
-  const [lists, setLists] = useState({}); // tab -> undefined (not loaded) | null (failed) | { total, reviews }
-  const [lookup, setLookup] = useState("");
-  const [found, setFound] = useState(null);
-  const [finding, setFinding] = useState(false);
 
   async function find(e) {
     e.preventDefault();
@@ -262,25 +315,22 @@ export default function Admin() {
     }
   }
 
-  // A decision updates the card everywhere it appears; the other tabs reload when next opened.
+  // A decision updates the card in place (it stays until the list reloads) and the tab counts.
   const onDecided = (updated) => {
     setFound((f) => (f?.reviewID === updated.reviewID ? updated : f));
-    setLists((all) =>
-      Object.fromEntries(
-        Object.entries(all).map(([key, list]) => [
-          key,
-          key === tab && list ? { ...list, reviews: list.reviews.map((r) => (r.reviewID === updated.reviewID ? updated : r)) } : undefined,
-        ])
-      )
-    );
+    setList((l) => l && { ...l, reviews: l.reviews.map((r) => (r.reviewID === updated.reviewID ? updated : r)) });
+    refreshCounts();
+  };
+
+  const switchTab = (key) => {
+    setTab(key);
+    setFilters((f) => ({ ...f, action: "", sort: "" })); // keep search, rule and place across tabs
   };
 
   if (loading) return <LoadingPage />;
   if (!isAdmin) return <NotFound />;
 
-  const current = lists[tab];
-  const [, , stillInTab] = TABS.find(([key]) => key === tab);
-  const remaining = current?.reviews.filter(stillInTab).length;
+  const filtered = Object.entries(filters).some(([k, v]) => v && k !== "sort");
   return (
     <div className="page">
       <section className="slab">
@@ -298,7 +348,7 @@ export default function Admin() {
       </section>
 
       <div className="content-wide">
-        <section style={{ display: "flex", flexDirection: "column", gap: 16 }} aria-label="Reviews">
+        <section style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }} aria-label="Reviews">
           {found && (
             <>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -310,23 +360,35 @@ export default function Admin() {
           )}
           <div className="admin-tabs" role="tablist" aria-label="Lists">
             {TABS.map(([key, label]) => (
-              <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>
+              <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => switchTab(key)}>
                 {label}
-                {lists[key] && <span className="admin-tab-count">{lists[key].total}</span>}
+                {counts && <span className="admin-tab-count">{counts[key]}</span>}
               </button>
             ))}
           </div>
-          {tab === "reports" && current && current.total > 0 && (
-            <p className="small muted" style={{ margin: 0 }}>{remaining} still to decide{current.total > current.reviews.length ? ` (showing the ${current.reviews.length} most reported)` : ""}.</p>
-          )}
-          {tab !== "reports" && current && current.total > 0 && (
+          <Toolbar tab={tab} filters={filters} setFilters={setFilters} places={list?.places ?? []} />
+          {list && (
             <p className="small muted" style={{ margin: 0 }}>
-              {tab === "hidden"
-                ? "Show a review again if it was hidden by mistake. Deleted copies can't be brought back."
-                : "Every review with a decision, latest first, with its current state. Hide one you kept, or show one you hid."}
+              {filtered ? `${list.total} matching` : `${list.total} ${list.total === 1 ? "review" : "reviews"}`}
+              {tab === "hidden" && " · Show a review again if it was hidden by mistake. Deleted copies can't be brought back."}
+              {tab === "decided" && " · Each with its current state: hide one you kept, or show one you hid."}
+              {filters.q && list.total > 0 && " · Search covers the first 200 in this tab."}
             </p>
           )}
-          <CaseList key={tab} tab={tab} empty={EMPTY[tab]} lists={lists} setLists={setLists} onDecided={onDecided} />
+          {list === undefined ? (
+            <Spinner label="Loading" />
+          ) : list === null ? (
+            <p className="card empty">This list couldn't be loaded.</p>
+          ) : list.reviews.length === 0 ? (
+            <p className="card empty">{filtered ? "Nothing matches these filters." : EMPTY[tab]}</p>
+          ) : (
+            list.reviews.map((r) => <Case key={r.reviewID} review={r} onDecided={onDecided} />)
+          )}
+          {list && list.reviews.length < list.total && (
+            <button type="button" className="btn btn-outline" style={{ alignSelf: "center" }} disabled={loadingMore} onClick={loadMore}>
+              {loadingMore ? "Loading…" : "Load more"}
+            </button>
+          )}
         </section>
 
         <aside className="card-soft" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
