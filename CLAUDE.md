@@ -66,6 +66,19 @@ cd backend && node scripts/init-program.js     # once per fresh deployment / clu
 #   then run init-program.js with ANCHOR_PROVIDER_URL=http://127.0.0.1:8899
 ```
 
+Test data without touching devnet (a local copy of devnet plus sample reviews):
+
+```bash
+backend/scripts/localnet.sh                    # start, or resume: state lives in .localnet/ (git-ignored); --fresh re-copies devnet
+cd backend && ANCHOR_PROVIDER_URL=http://127.0.0.1:8899 npm run dev            # backend on the local chain
+cd backend && ANCHOR_PROVIDER_URL=http://127.0.0.1:8899 node scripts/seed-local.js   # 10 test reviewers, 30 reviews, 10 reports
+cd backend && ANCHOR_PROVIDER_URL=http://127.0.0.1:8899 node scripts/seed-local.js --remove  # delete them (incl. IPFS copies)
+# Back to devnet: stop the validator, run npm run dev normally, then node scripts/recompute-ratings.js
+# (MySQL rating totals include the local test reviews until then) and clear Redis cache:reviews:*/cache:ver:*.
+```
+
+Seeding stores the test documents and sample photos (`backend/scripts/seed-data/photos/`) with Pinata/Filebase like real reviews; `--remove` deletes them. Test reviewers use fictional +1 555-01xx numbers and ids `zzSeedUser01`-`10`.
+
 Toolchain: Node 24 via nvm for the backend and frontend (non-interactive shells need `source ~/.nvm/nvm.sh`; the system Node 16 in `/usr/local/bin` is too old for Vite). Rust 1.100, Agave 4.1.2, Anchor 1.2.2 via avm (Anchor 0.25 is still installed in avm, unused). Docker 28. A system MySQL also listens on 3306. **Don't write test data to the devnet program** (it's permanent); use the local validator.
 
 ## Conventions
