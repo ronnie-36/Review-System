@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import MapPanel from "./MapPanel.jsx";
+import { LoadingPage } from "./Spinner.jsx";
 import { usePlaceSelection } from "../lib/usePlaceSelection.js";
 
 /**
@@ -33,7 +34,10 @@ export default function MapLayout() {
         locateOnLoad={startedHome.current}
       />
       <main className="atlas-panel" ref={panelRef}>
-        <Outlet context={{ setFocus, nearby, selection }} />
+        {/* Its own boundary: a lazy panel loading must not unmount the map. */}
+        <Suspense fallback={<LoadingPage />}>
+          <Outlet context={{ setFocus, nearby, selection }} />
+        </Suspense>
       </main>
     </div>
   );

@@ -17,13 +17,17 @@ function Photo({ item, onOpen }) {
   );
 }
 
-function Video({ item }) {
+/** A video thumbnail (its first frame) with a play badge; it plays in the viewer. */
+function Video({ item, onOpen }) {
   const [src, onError] = useFallbackUrl(item);
   return (
     <figure>
-      <video controls preload="metadata" key={src}>
-        <source src={src} onError={onError} />
-      </video>
+      <button type="button" className="media-button media-video" onClick={onOpen} aria-label={item.caption ? `Play video: ${item.caption}` : "Play video"}>
+        <video key={src} src={`${src}#t=0.1`} muted playsInline preload="metadata" onError={onError} tabIndex={-1} />
+        <span className="media-play" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg>
+        </span>
+      </button>
       {item.caption && <figcaption>{item.caption}</figcaption>}
     </figure>
   );
@@ -43,7 +47,11 @@ function Audio({ item }) {
 
 function Body({ review }) {
   const media = review.images.length + review.videos.length + review.audios.length;
-  const [viewing, setViewing] = useState(null); // index of the photo open in the lightbox
+  const [viewing, setViewing] = useState(null); // index into `visual` open in the viewer
+  const visual = [
+    ...review.images.map((m) => ({ ...m, kind: "image" })),
+    ...review.videos.map((m) => ({ ...m, kind: "video" })),
+  ];
   return (
     <>
       {review.contentUnavailable ? (
@@ -56,12 +64,12 @@ function Body({ review }) {
       {media > 0 && (
         <div className="media-strip">
           {review.images.map((m, i) => <Photo key={m.cid} item={m} onOpen={() => setViewing(i)} />)}
-          {review.videos.map((m) => <Video key={m.cid} item={m} />)}
+          {review.videos.map((m, i) => <Video key={m.cid} item={m} onOpen={() => setViewing(review.images.length + i)} />)}
           {review.audios.map((m) => <Audio key={m.cid} item={m} />)}
         </div>
       )}
       {viewing !== null && (
-        <Lightbox items={review.images} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
+        <Lightbox items={visual} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
       )}
       <a className="proof-link" href={explorerUrl(review.reviewID)} target="_blank" rel="noreferrer">
         View proof · {shortAddress(review.reviewID)}

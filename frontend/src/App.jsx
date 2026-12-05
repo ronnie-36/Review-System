@@ -35,8 +35,8 @@ export default function App() {
         <Route element={<MapLayout />}>
           <Route path="/" element={<Home />} />
           <Route path="/place/:id" element={<Place />} />
+          <Route path="/place/:id/review" element={<WriteReview />} />
         </Route>
-        <Route path="/place/:id/review" element={<WriteReview />} />
         {/* /login and /addphone are where the backend redirects after Google sign-in. */}
         <Route path="/login" element={<SignIn mode="signin" />} />
         <Route path="/signin" element={<Navigate to="/login" replace />} />

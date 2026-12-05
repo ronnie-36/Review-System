@@ -1,7 +1,9 @@
 import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
 
 export const MAP_ID = import.meta.env.VITE_GOOGLE_MAP_ID || "DEMO_MAP_ID";
-export const DEFAULT_CENTER = { lat: 12.9716, lng: 77.5946 }; // Bengaluru, until we know where you are
+// Without your location (not shared yet, or refused): central Bengaluru, zoomed out to the city.
+export const DEFAULT_CENTER = { lat: 12.9716, lng: 77.5946 };
+export const DEFAULT_ZOOM = 12;
 
 let configured = false;
 

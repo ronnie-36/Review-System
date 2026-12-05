@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import { StarInput } from "../components/Stars.jsx";
 import Uploader from "../components/Uploader.jsx";
 import { LoadingPage } from "../components/Spinner.jsx";
+import TopBar from "../components/TopBar.jsx";
 import { BackIcon, InfoIcon } from "../components/Icons.jsx";
 import { newIdempotencyKey, orgs, reviews as reviewsApi, uploadMedia } from "../lib/api.js";
 import { formatDate, formatRating, reviewCountLabel } from "../lib/format.js";
@@ -17,6 +18,7 @@ export default function WriteReview() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user, signedIn, needsPhone, loading } = useAuth();
+  const { setFocus } = useOutletContext();
   const [org, setOrg] = useState(undefined);
   const [eligibility, setEligibility] = useState(null);
   const [rating, setRating] = useState(0);
@@ -48,12 +50,18 @@ export default function WriteReview() {
     };
   }, [id, signedIn]);
 
+  // Keep the place in view on the map while writing.
+  useEffect(() => {
+    if (org?.loc_lat == null) return;
+    setFocus({ center: { lat: Number(org.loc_lat), lng: Number(org.loc_long) }, zoom: 16, orgId: org.orgID });
+  }, [org?.orgID, org?.loc_lat, org?.loc_long, setFocus]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const here = `/place/${id}/review`;
   if (loading) return <LoadingPage label="Checking sign-in" />;
   if (needsPhone) return <Navigate to={`/addphone?next=${encodeURIComponent(here)}`} replace />;
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent(here)}`} replace />;
-  if (org === null) return <NotFound message="We couldn't find that place." />;
-  if (org === undefined) return error ? <NotFound message={error} /> : <LoadingPage label="Loading" />;
+  if (org === null) return <NotFound inPanel message="We couldn't find that place." />;
+  if (org === undefined) return error ? <NotFound inPanel message={error} /> : <LoadingPage label="Loading" />;
 
   const blocked = eligibility && !eligibility.canReview;
   const busy = stage !== null;
@@ -101,33 +109,30 @@ export default function WriteReview() {
   }
 
   return (
-    <div className="split">
-      <aside className="slab split-aside">
-        <Link to={`/place/${id}`} style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "var(--on-ink-muted)", textDecoration: "none", fontWeight: 500 }}>
-          <BackIcon />Back to the place
+    <>
+      <section className="slab">
+        <TopBar />
+        <Link to={`/place/${id}`} className="back-link">
+          <BackIcon />Back to {org.name}
         </Link>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <span className="eyebrow">You're reviewing</span>
-          <h2 style={{ fontSize: "clamp(24px, 3vw, 30px)" }}>{org.name}</h2>
+          <h1 style={{ fontSize: "clamp(28px, 3.4vw, 36px)" }}>{updating ? "Update your review" : "Write a review"}</h1>
           <span style={{ color: "var(--on-ink-muted)", fontSize: 15 }}>
-            {org.address}
+            {org.name}
             {org.ratingCount ? ` · ★ ${formatRating(org.ratingAverage)} from ${reviewCountLabel(org.ratingCount)}` : ""}
           </span>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: 20, border: "1px solid var(--ink-line)", borderRadius: "var(--radius)" }}>
-          <h3 style={{ fontSize: 17 }}>Before you post</h3>
-          <p style={{ margin: 0, fontSize: 15, color: "var(--on-ink-muted)" }}>
-            <strong style={{ color: "var(--on-ink)" }}>It's permanent.</strong> Once recorded on-chain, a review can't be edited or deleted, even by you.
-          </p>
-          <p style={{ margin: 0, fontSize: 15, color: "var(--on-ink-muted)" }}>
-            <strong style={{ color: "var(--on-ink)" }}>Leave out personal details.</strong> Don't include names, phone numbers or ID numbers, yours or anyone else's.
-          </p>
+      </section>
+
+      <form className="content write-form" onSubmit={submit} noValidate>
+        <div className="card-soft before-post">
+          <h2 style={{ fontSize: 16 }}>Before you post</h2>
+          <ul>
+            <li><strong>It's permanent.</strong> Once recorded on-chain, a review can't be edited or deleted, even by you.</li>
+            <li><strong>One current review per place.</strong> You can post an updated review 30 days after your last one. It replaces your rating; the earlier review stays visible, marked as earlier.</li>
+            <li><strong>Leave out personal details.</strong> No names, phone numbers or ID numbers, yours or anyone else's.</li>
+          </ul>
         </div>
-      </aside>
-
-      <form className="content split-form" onSubmit={submit} noValidate>
-        <h1 style={{ fontSize: "clamp(26px, 3vw, 32px)" }}>{updating ? "Update your review" : "Write a review"}</h1>
-
         {updating && (
           <div className="notice" role="note">
             <InfoIcon />
@@ -193,6 +198,6 @@ export default function WriteReview() {
           )}
         </div>
       </form>
-    </div>
+    </>
   );
 }

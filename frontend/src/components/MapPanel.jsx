@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { orgs } from "../lib/api.js";
-import { DEFAULT_CENTER, MAP_ID, PLACE_FIELDS, fromPlace, loadMaps, visibleRadiusKm } from "../lib/maps.js";
+import { DEFAULT_CENTER, DEFAULT_ZOOM, MAP_ID, PLACE_FIELDS, fromPlace, loadMaps, visibleRadiusKm } from "../lib/maps.js";
 import { formatRating } from "../lib/format.js";
 import { CloseIcon, ShieldIcon } from "./Icons.jsx";
 import { LogoMark } from "./Logo.jsx";
+import SearchBox from "./SearchBox.jsx";
+import { MenuButton } from "./TopBar.jsx";
 
 const NAMES_FROM_ZOOM = 16; // below this, chips show only the rating (name on hover or when selected)
 const TRUST_KEY = "starstone:trust-collapsed";
@@ -75,7 +77,6 @@ function TrustCard() {
  */
 export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect, onNearby, locateOnLoad = false }) {
   const canvasRef = useRef(null);
-  const searchRef = useRef(null);
   const mapRef = useRef(null);
   const libsRef = useRef(null);
   const chipsRef = useRef(new Map()); // orgID -> { marker, el, org }
@@ -84,6 +85,7 @@ export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect
   const locateRef = useRef(() => {});
   const latest = useRef({});
   const [error, setError] = useState(null);
+  const [placesLib, setPlacesLib] = useState(null);
   latest.current = { onSelect, onNearby, selectedOrgId, focus };
 
   useEffect(() => {
@@ -102,6 +104,7 @@ export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect
       }
       if (cancelled) return;
       libsRef.current = libs;
+      setPlacesLib(libs.places);
       const { core, maps, marker, places } = libs;
       const behaviors = marker.CollisionBehavior ?? core.CollisionBehavior ?? {};
       const collision = behaviors.REQUIRED_AND_HIDES_OPTIONAL ?? "REQUIRED_AND_HIDES_OPTIONAL";
@@ -110,7 +113,7 @@ export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect
       const map = new maps.Map(canvasRef.current, {
         // The panel may have set a target while the map was loading: start there.
         center: latest.current.focus?.center ?? DEFAULT_CENTER,
-        zoom: latest.current.focus?.zoom ?? 15,
+        zoom: latest.current.focus?.zoom ?? DEFAULT_ZOOM,
         mapId: MAP_ID,
         disableDefaultUI: true,
         zoomControl: true,
@@ -204,25 +207,6 @@ export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect
         })
       );
 
-      if (searchRef.current) {
-        const box = new places.PlaceAutocompleteElement();
-        box.setAttribute("placeholder", "Search for a place");
-        searchRef.current.replaceChildren(box);
-        const picked = async (placeOrPrediction) => {
-          if (!placeOrPrediction) return;
-          const place = typeof placeOrPrediction.toPlace === "function" ? placeOrPrediction.toPlace() : placeOrPrediction;
-          await place.fetchFields({ fields: PLACE_FIELDS });
-          if (place.viewport) map.fitBounds(place.viewport);
-          else if (place.location) {
-            map.setCenter(place.location);
-            map.setZoom(17);
-          }
-          latest.current.onSelect?.(fromPlace(place));
-        };
-        box.addEventListener("gmp-select", (e) => picked(e.placePrediction));
-        box.addEventListener("gmp-placeselect", (e) => picked(e.place)); // older event name
-      }
-
       if (locateOnLoad && !latest.current.focus?.center) locateRef.current(false);
     })();
 
@@ -234,10 +218,28 @@ export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect
       chipsRef.current.clear();
       if (dotRef.current) dotRef.current.map = null;
       if (meRef.current) meRef.current.map = null;
-      searchRef.current?.replaceChildren();
     };
     // Created once; later changes are applied by the effects below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Search: bias suggestions to the visible map; a pick moves the map there and selects it.
+  const getBias = useCallback(() => mapRef.current?.getBounds() ?? undefined, []);
+  const onPick = useCallback(async (prediction) => {
+    try {
+      const place = prediction.toPlace();
+      await place.fetchFields({ fields: PLACE_FIELDS });
+      const map = mapRef.current;
+      if (place.viewport) map?.fitBounds(place.viewport);
+      else if (place.location) {
+        map?.setCenter(place.location);
+        map?.setZoom(17);
+      }
+      latest.current.onSelect?.(fromPlace(place));
+    } catch (err) {
+      console.warn("Couldn't open that place:", err);
+      setError("Couldn't open that place. Please try again.");
+    }
   }, []);
 
   // Shows where you are (a blue dot) and moves the map there.
@@ -316,7 +318,10 @@ export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect
           <LogoMark size={28} onDark />
           <span>Starstone</span>
         </Link>
-        <div ref={searchRef} className="map-search" />
+        <div className="map-search">
+          <SearchBox places={placesLib} getBias={getBias} onPick={onPick} />
+        </div>
+        <MenuButton className="menu-button menu-button-map" />
       </div>
       <TrustCard />
     </div>
