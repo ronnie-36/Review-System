@@ -11,9 +11,9 @@ export default function TopBar({ brand = false }) {
   const next = encodeURIComponent(location.pathname + location.search);
 
   const onSignOut = async () => {
+    navigate("/"); // first, so signed-in-only pages don't redirect to sign-in
     await signOut();
     toast.success("Signed out");
-    navigate("/");
   };
 
   return (

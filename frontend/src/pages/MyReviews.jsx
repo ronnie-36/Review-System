@@ -61,11 +61,11 @@ export default function MyReviews() {
     <div className="page">
       <section className="slab">
         <TopBar brand />
-        <div style={{ maxWidth: 1200, width: "100%", margin: "0 auto", padding: "8px 16px 0", display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ maxWidth: 1200, width: "100%", margin: "0 auto", paddingTop: 8, display: "flex", flexDirection: "column", gap: 10 }}>
           <h1 style={{ fontSize: "clamp(30px, 4vw, 40px)" }}>My reviews</h1>
           <p className="lede">
             Signed in{user.phone ? ` with ${maskPhone(user.phone)}` : ""}
-            {list ? ` · ${list.length}${nextBefore ? "+" : ""} ${list.length === 1 ? "review" : "reviews"} of ${places.length}${nextBefore ? "+" : ""} ${places.length === 1 ? "place" : "places"}` : ""}
+            {list?.length ? ` · ${list.length}${nextBefore ? "+" : ""} ${list.length === 1 ? "review" : "reviews"} of ${places.length}${nextBefore ? "+" : ""} ${places.length === 1 ? "place" : "places"}` : ""}
           </p>
         </div>
       </section>

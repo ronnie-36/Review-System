@@ -25,12 +25,13 @@
   - `schema/reviewsystem.sql`: MySQL schema (`users`, `Organization`), auto-applied by Docker Compose.
   - `test/`: `node:test` + supertest; no DB or network needed. `redis.test.js` also runs against a real Redis when `TEST_REDIS_URL` is set.
 - `frontend/`: Vite 8, React 19, react-router 7, react-toastify, react-phone-number-input; plain CSS (no UI kit). Design "D": map-first, dark slab header, Space Grotesk + Public Sans, teal accent; the Chiseled star logo.
-  - `src/App.jsx`: routes `/`, `/place/:id`, `/place/:id/review`, `/login`, `/addphone` (the backend's Google redirect targets), `/me`. Sign-in, write-review and my-reviews are lazy-loaded.
+  - `src/App.jsx`: routes `/` and `/place/:id` (inside `MapLayout`, so the map stays mounted and only the right panel changes), `/place/:id/review`, `/place/:id/review`, `/login`, `/addphone` (the backend's Google redirect targets), `/me`. Sign-in, write-review and my-reviews are lazy-loaded.
   - `src/pages/`: `Home` (map + places in view), `Place` (org, rating, paged reviews, write/update button), `WriteReview` (rating, text, uploads; "Update your review" state from `/review/eligibility`), `SignIn` (phone OTP + Google; `mode="addPhone"`), `MyReviews`, `NotFound`.
-  - `src/components/`: `MapPanel` (Google map, rating chips as `AdvancedMarkerElement`s from `/org/nearby`, `PlaceAutocompleteElement` search, POI clicks), `ReviewCard` ("Recorded on-chain", "View proof" → Solana Explorer, earlier reviews folded), `Uploader`, `Stars`, `Logo`, `TopBar`.
-  - `src/lib/`: `api.js` (all backend calls, `uploadMedia` via signed links with progress, idempotency keys), `session.jsx` (`useAuth()` from `/auth/check`), `maps.js` (js-api-loader `importLibrary`), `media.js` (`MEDIA` mirror), `prepareMedia.js` (image re-encode, video length), `next.js` (same-site `?next=` redirects, kept across the Google round trip), `reviews.js` (`groupReviews`), `useFallbackUrl.js` (media tries each gateway URL in turn).
+  - `src/components/`: `MapLayout` (map + `<Outlet>`; panels reach the map via `useOutletContext()`: `setFocus`, `nearby`, `selection`), `MapPanel` (Google map; rating chips as `AdvancedMarkerElement`s from `/org/nearby` that carry the place name and hide Google's label under them (vector maps only); names from zoom 16 or on hover; locate button as a map control + "you are here" dot; `PlaceAutocompleteElement` search; POI clicks; collapsible trust card), `ReviewCard` ("Recorded on-chain", "View proof" → Solana Explorer, earlier reviews folded), `Lightbox` (photo viewer, `<dialog>`), `Uploader`, `Stars`, `Logo`, `TopBar`.
+  - `src/lib/`: `api.js` (all backend calls, `uploadMedia` via signed links with progress, idempotency keys), `session.jsx` (`useAuth()` from `/auth/check`), `maps.js` (js-api-loader `importLibrary`), `media.js` (`MEDIA` mirror), `prepareMedia.js` (image re-encode, video length), `next.js` (same-site `?next=` redirects, kept across the Google round trip), `reviews.js` (`groupReviews` for a place's list, `groupByPlace` for My reviews), `useFallbackUrl.js` (media tries each gateway URL in turn).
   - `src/test/`: Vitest + Testing Library (`npm test`); `media.test.js` checks the `MEDIA` mirror against the backend.
-  - `public/`: icons, `manifest.webmanifest`, `og-image.png`, `_redirects` (Cloudflare Pages SPA fallback).
+  - `public/`: icons, `manifest.webmanifest`, `og-image.png`, `_redirects` (Cloudflare Pages SPA fallback). `public/flags/` (phone-number flags) is copied from `country-flag-icons` by `scripts/copy-flags.js` before dev/build (git-ignored).
+  - Dev: the app calls `/api/…` and Vite proxies it to the backend (`BACKEND_PROXY_TARGET`, default `http://localhost:5000`), so the session cookie is first-party. `npm run dev:lan` serves on the LAN for phone testing (add `http://<LAN IP>:3000/*` to the Maps browser key; phone OTP only, since Google sign-in and geolocation need localhost/https).
 - `docker-compose.yml`: local MySQL 8.4 on **127.0.0.1:3307** and Redis on **127.0.0.1:6380** (a system MySQL/Redis already use 3306/6379).
 
 ## Data flow
@@ -48,7 +49,7 @@ docker compose up -d db redis                 # MySQL 127.0.0.1:3307 (schema aut
 cd backend && npm install && npm run dev      # port 5000; needs backend/.env (see .env.example)
 cd backend && npm test                        # no DB/network needed; add TEST_REDIS_URL=redis://127.0.0.1:6380 for the Redis tests
 cd frontend && npm install && npm run dev      # port 3000; needs frontend/.env (see .env.example):
-#   VITE_BACKEND_URL, VITE_GOOGLE_MAPS_API_KEY, VITE_GOOGLE_MAP_ID (vector map for the rating chips)
+#   VITE_BACKEND_URL=/api/ (dev proxy), VITE_GOOGLE_MAPS_API_KEY, VITE_GOOGLE_MAP_ID (vector map for the rating chips)
 cd frontend && npm test && npm run build      # Vitest; build output in frontend/dist
 ```
 

@@ -6,7 +6,7 @@ import { formatRating } from "../lib/format.js";
 import { CloseIcon, ShieldIcon } from "./Icons.jsx";
 import { LogoMark } from "./Logo.jsx";
 
-const NAMES_FROM_ZOOM = 14; // below this, chips show only the rating
+const NAMES_FROM_ZOOM = 16; // below this, chips show only the rating (name on hover or when selected)
 const TRUST_KEY = "starstone:trust-collapsed";
 const LOCATE_SVG =
   '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>';
@@ -84,7 +84,7 @@ export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect
   const locateRef = useRef(() => {});
   const latest = useRef({});
   const [error, setError] = useState(null);
-  latest.current = { onSelect, onNearby, selectedOrgId };
+  latest.current = { onSelect, onNearby, selectedOrgId, focus };
 
   useEffect(() => {
     let cancelled = false;
@@ -102,16 +102,19 @@ export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect
       }
       if (cancelled) return;
       libsRef.current = libs;
-      const { maps, marker, places } = libs;
-      const collision = marker.CollisionBehavior?.REQUIRED_AND_HIDES_OPTIONAL ?? "REQUIRED_AND_HIDES_OPTIONAL";
+      const { core, maps, marker, places } = libs;
+      const behaviors = marker.CollisionBehavior ?? core.CollisionBehavior ?? {};
+      const collision = behaviors.REQUIRED_AND_HIDES_OPTIONAL ?? "REQUIRED_AND_HIDES_OPTIONAL";
+      const yieldWhenCrowded = behaviors.OPTIONAL_AND_HIDES_LOWER_PRIORITY ?? "OPTIONAL_AND_HIDES_LOWER_PRIORITY";
 
       const map = new maps.Map(canvasRef.current, {
-        center: focus?.center ?? DEFAULT_CENTER,
-        zoom: focus?.zoom ?? 15,
+        // The panel may have set a target while the map was loading: start there.
+        center: latest.current.focus?.center ?? DEFAULT_CENTER,
+        zoom: latest.current.focus?.zoom ?? 15,
         mapId: MAP_ID,
         disableDefaultUI: true,
         zoomControl: true,
-        zoomControlOptions: { position: maps.ControlPosition.RIGHT_BOTTOM },
+        zoomControlOptions: { position: core.ControlPosition.RIGHT_BOTTOM },
         clickableIcons: true,
         gestureHandling: "greedy",
       });
@@ -125,7 +128,7 @@ export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect
       locateButton.setAttribute("aria-label", "Show my location");
       locateButton.innerHTML = LOCATE_SVG;
       locateButton.addEventListener("click", () => locateRef.current(true));
-      map.controls[maps.ControlPosition.RIGHT_BOTTOM].push(locateButton);
+      map.controls[core.ControlPosition.RIGHT_BOTTOM].push(locateButton);
 
       // Names on chips only when zoomed in enough to read them.
       const syncCompact = () => canvasRef.current?.classList.toggle("is-compact", (map.getZoom() ?? 15) < NAMES_FROM_ZOOM);
@@ -163,9 +166,11 @@ export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect
             title: org.name,
             zIndex: org.orgID === selected ? 10 : 1,
             // Our chip carries the place's name, so Google's own label for it can step aside.
-            collisionBehavior: collision,
+            // Rated places always show; places nobody has reviewed yet give way when crowded.
+            collisionBehavior: org.ratingCount ? collision : yieldWhenCrowded,
+            gmpClickable: true,
           });
-          m.addListener("click", () =>
+          m.addEventListener("gmp-click", () =>
             latest.current.onSelect?.({ orgID: org.orgID, placeId: org.placeID, name: org.name, address: org.address, location: orgLocation(org) })
           );
           chipsRef.current.set(org.orgID, { marker: m, el, org });
@@ -218,7 +223,7 @@ export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect
         box.addEventListener("gmp-placeselect", (e) => picked(e.place)); // older event name
       }
 
-      if (locateOnLoad) locateRef.current(false);
+      if (locateOnLoad && !latest.current.focus?.center) locateRef.current(false);
     })();
 
     return () => {

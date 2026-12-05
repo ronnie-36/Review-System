@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupReviews } from "../lib/reviews.js";
+import { groupByPlace, groupReviews } from "../lib/reviews.js";
 import { safeNext } from "../lib/next.js";
 import { explorerUrl, formatRating, maskPhone, reviewCountLabel } from "../lib/format.js";
 
@@ -18,6 +18,18 @@ describe("groupReviews", () => {
     const groups = groupReviews([{ reviewID: "a", author: "A", current: false }]);
     expect(groups).toHaveLength(1);
     expect(groups[0].current).toBe(false);
+  });
+});
+
+describe("groupByPlace", () => {
+  it("stacks a person's reviews of the same place under the newest", () => {
+    const groups = groupByPlace([
+      { reviewID: "3", orgID: "A" },
+      { reviewID: "2", orgID: "B" },
+      { reviewID: "1", orgID: "A" },
+    ]);
+    expect(groups.map((g) => g.reviewID)).toEqual(["3", "2"]);
+    expect(groups[0].earlier.map((r) => r.reviewID)).toEqual(["1"]);
   });
 });
 

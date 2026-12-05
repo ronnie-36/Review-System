@@ -12,10 +12,11 @@ export default function Lightbox({ items, index, onIndex, onClose }) {
   const [src, onError] = useFallbackUrl(item);
   const [loaded, setLoaded] = useState(false);
 
+  // Open as a modal. No close() on cleanup: removing the element closes it, and calling close()
+  // would fire onClose (React's development double-run of effects would shut it at once).
   useEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal?.();
-    return () => dialog?.open && dialog.close();
   }, []);
 
   useEffect(() => setLoaded(false), [src]);

@@ -11,12 +11,13 @@ export async function loadMaps() {
     setOptions({ key: import.meta.env.VITE_GOOGLE_MAPS_API_KEY, v: "weekly" });
     configured = true;
   }
-  const [maps, marker, places] = await Promise.all([
+  const [core, maps, marker, places] = await Promise.all([
+    importLibrary("core"),
     importLibrary("maps"),
     importLibrary("marker"),
     importLibrary("places"),
   ]);
-  return { maps, marker, places };
+  return { core, maps, marker, places };
 }
 
 export const PLACE_FIELDS = ["id", "displayName", "formattedAddress", "location", "viewport"];
