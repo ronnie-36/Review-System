@@ -8,6 +8,7 @@ import config from "./config/env.js";
 import passport from "./middleware/passport.js";
 import { loadUser } from "./middleware/auth.js";
 import { errorHandler, notFound, requireJson } from "./middleware/errors.js";
+import { requireProxy } from "./middleware/proxy.js";
 import { apiLimiter } from "./middleware/rateLimits.js";
 import authRouter from "./routes/auth.js";
 import reviewRouter from "./routes/review.js";
@@ -32,6 +33,7 @@ app.use(passport.initialize());
 app.use(loadUser);
 
 app.get("/health", (req, res) => res.json({ status: "ok" }));
+app.use(requireProxy);
 app.use("/auth", authRouter);
 app.use("/review", reviewRouter);
 app.use("/org", orgRouter);

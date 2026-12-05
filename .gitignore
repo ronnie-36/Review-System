@@ -126,3 +126,6 @@ test-ledger/
 # Local test chain (backend/scripts/localnet.sh) and its seed manifest
 /.localnet/
 /.localnet.log
+
+# Cloudflare wrangler local state (pages dev)
+.wrangler/
