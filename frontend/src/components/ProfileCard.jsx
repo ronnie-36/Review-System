@@ -5,6 +5,7 @@ import { profiles } from "../lib/api.js";
 import { displayName, pseudonym } from "../lib/identity.js";
 import { useAuth } from "../lib/session.jsx";
 import Avatar from "./Avatar.jsx";
+import InfoPanel from "./InfoPanel.jsx";
 
 /** "Your public profile": how others see you, and an optional username. */
 export default function ProfileCard() {
@@ -41,8 +42,7 @@ export default function ProfileCard() {
 
   const changed = value.trim().toLowerCase() !== (me.username ?? "");
   return (
-    <section className="card profile-card" aria-labelledby="profile-card-title">
-      <h2 id="profile-card-title" style={{ fontSize: 18 }}>Your public profile</h2>
+    <InfoPanel title="Your public profile" hint={displayName(me.address, me.username)} className="card profile-card">
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <Avatar address={me.address} size={48} />
         <div style={{ minWidth: 0 }}>
@@ -82,6 +82,6 @@ export default function ProfileCard() {
           </button>
         )}
       </form>
-    </section>
+    </InfoPanel>
   );
 }

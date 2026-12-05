@@ -456,3 +456,23 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .filter-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 1px solid var(--teal); border-radius: 999px; background: var(--soft); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; }
 .filter-chip:hover { background: var(--surface); }
 .link-button { border: 0; padding: 0; background: none; color: var(--teal-dark); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* ---- Side-column boxes (InfoPanel): open beside the list on desktop; above it, folded, on phones ---- */
+.side { display: flex; flex-direction: column; gap: 16px; }
+.info-panel { display: block; }
+.info-panel > summary { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; list-style: none; cursor: pointer; }
+.info-panel > summary::-webkit-details-marker { display: none; }
+.info-panel > summary h2 { font-size: 18px; margin: 0; }
+.info-panel-hint { font-size: 13px; color: var(--muted); }
+.info-panel-body { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+@media (min-width: 901px) {
+  .info-panel > summary { cursor: default; pointer-events: none; } /* always open beside the list */
+}
+@media (max-width: 900px) {
+  .content-wide > .side { order: -1; gap: 10px; }
+  .info-panel { padding: 14px 16px; }
+  .info-panel > summary { position: relative; padding-right: 28px; min-height: 24px; align-items: center; }
+  .info-panel > summary::after { content: ""; position: absolute; right: 4px; top: 50%; width: 8px; height: 8px; margin-top: -6px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform 0.15s; }
+  .info-panel[open] > summary::after { transform: rotate(225deg); margin-top: -2px; }
+  .info-panel > summary h2 { font-size: 16px; }
+}

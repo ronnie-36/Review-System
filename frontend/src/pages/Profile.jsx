@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import Avatar from "../components/Avatar.jsx";
+import InfoPanel from "../components/InfoPanel.jsx";
 import ReviewCard from "../components/ReviewCard.jsx";
 import TopBar from "../components/TopBar.jsx";
 import Spinner, { LoadingPage } from "../components/Spinner.jsx";
@@ -84,12 +85,13 @@ export default function Profile() {
           {loadingMore && <Spinner label="Loading more" />}
         </section>
 
-        <aside className="card-soft" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <h2 style={{ fontSize: 18 }}>About profiles</h2>
+        <aside className="side">
+          <InfoPanel title="About profiles" hint="No names or numbers, ever">
           <p className="small" style={{ margin: 0 }}>
             Profiles show reviews only. Starstone never shows anyone's name or phone number. Each reviewer is a random-looking account on the blockchain{profile.username ? " that has chosen a username" : ", shown here with a generated name"}.
           </p>
           <a className="small" href={explorerUrl(profile.address)} target="_blank" rel="noreferrer">View this account on-chain</a>
+          </InfoPanel>
         </aside>
       </div>
     </div>

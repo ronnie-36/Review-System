@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "react-toastify";
 import Avatar from "../components/Avatar.jsx";
+import InfoPanel from "../components/InfoPanel.jsx";
 import TopBar from "../components/TopBar.jsx";
 import Spinner, { LoadingPage } from "../components/Spinner.jsx";
 import { admin } from "../lib/api.js";
@@ -391,14 +392,15 @@ export default function Admin() {
           )}
         </section>
 
-        <aside className="card-soft" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <h2 style={{ fontSize: 18 }}>How to decide</h2>
+        <aside className="side">
+          <InfoPanel title="How to decide" hint="Keep, hide, delete copies">
           <ul className="rules-list">
             <li><strong>Keep</strong> anything that doesn't break a rule, however negative, harsh or disputed.</li>
             <li><strong>Hide</strong> when it clearly breaks one of the rules. The rating still counts; you can show it again later from the Hidden tab.</li>
             <li><strong>Hide and delete copies</strong> only for someone's personal details or illegal content. It's final.</li>
             <li>The note is public. Say what rule it broke, never what it said.</li>
           </ul>
+          </InfoPanel>
         </aside>
       </div>
     </div>
