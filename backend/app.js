@@ -11,6 +11,7 @@ import { errorHandler, notFound, requireJson } from "./middleware/errors.js";
 import { requireProxy } from "./middleware/proxy.js";
 import { apiLimiter } from "./middleware/rateLimits.js";
 import authRouter from "./routes/auth.js";
+import passkeyRouter from "./routes/passkey.js";
 import reviewRouter from "./routes/review.js";
 import orgRouter from "./routes/org.js";
 import profileRouter from "./routes/profile.js";
@@ -34,6 +35,7 @@ app.use(loadUser);
 
 app.get("/health", (req, res) => res.json({ status: "ok" }));
 app.use(requireProxy);
+app.use("/auth/passkey", passkeyRouter);
 app.use("/auth", authRouter);
 app.use("/review", reviewRouter);
 app.use("/org", orgRouter);

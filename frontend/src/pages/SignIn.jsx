@@ -5,9 +5,10 @@ import "react-phone-number-input/style.css";
 import { toast } from "react-toastify";
 import { LogoMark } from "../components/Logo.jsx";
 import { LoadingPage } from "../components/Spinner.jsx";
-import { EyeOffIcon, LockIcon, PersonIcon } from "../components/Icons.jsx";
+import { EyeOffIcon, LockIcon, PasskeyIcon, PersonIcon } from "../components/Icons.jsx";
 import { auth } from "../lib/api.js";
 import { rememberNext, safeNext, takeRememberedNext } from "../lib/next.js";
+import { addPasskey, cancelled, dismissOffer, offerDismissed, passkeysSupported, signInWithPasskey } from "../lib/passkeys.js";
 import { useAuth } from "../lib/session.jsx";
 import { useTitle } from "../lib/usePlaceSelection.js";
 
@@ -120,6 +121,39 @@ function PhoneForm({ onDone, submitLabel, remember }) {
   );
 }
 
+/** After a phone sign-in: "Sign in faster next time?" Creates a passkey, or remembers "Not now". */
+function PasskeyOffer({ onFinish }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function create() {
+    setBusy(true);
+    setError(null);
+    try {
+      await addPasskey();
+      toast.success("Passkey added. Next time, sign in with it instead of a code.");
+      onFinish();
+    } catch (err) {
+      if (!cancelled(err)) setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <h2 style={{ fontSize: 20, margin: 0, display: "flex", gap: 8, alignItems: "center" }}><PasskeyIcon size={22} />Sign in faster next time?</h2>
+      <p className="muted" style={{ margin: 0 }}>
+        Add a passkey and sign in with your fingerprint, face or screen lock instead of waiting for a code. It's saved by your phone or password manager, never by us.
+      </p>
+      {error && <span className="field-error" role="alert">{error}</span>}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={create}>{busy ? "Adding…" : "Add a passkey"}</button>
+        <button type="button" className="btn btn-outline" disabled={busy} onClick={() => { dismissOffer(); onFinish(); }}>Not now</button>
+      </div>
+    </div>
+  );
+}
+
 const POINTS = [
   [PersonIcon, "One person, one voice", "Every account is tied to a verified phone number, so reviews come from real people, not bots."],
   [EyeOffIcon, "Your identity stays private", "Reviews show no name or number. On-chain, you're a random-looking ID that can't be traced back to you."],
@@ -134,8 +168,22 @@ export default function SignIn({ mode }) {
   const { user, signedIn, needsPhone, loading, refresh } = useAuth();
   const next = safeNext(params.get("next"));
   const [remember, setRemember] = useState(false);
+  const [offering, setOffering] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyError, setPasskeyError] = useState(null);
+
+  const goOn = () => navigate(next || takeRememberedNext() || "/", { replace: true });
 
   if (loading) return <LoadingPage label="Checking sign-in" />;
+  if (offering) {
+    return (
+      <main className="signin-main" style={{ minHeight: "100dvh" }}>
+        <div style={{ width: "100%", maxWidth: 460 }}>
+          <PasskeyOffer onFinish={goOn} />
+        </div>
+      </main>
+    );
+  }
   if (signedIn) {
     const target = next || takeRememberedNext() || "/";
     return <Navigate to={target} replace />;
@@ -143,11 +191,29 @@ export default function SignIn({ mode }) {
   if (!addPhone && needsPhone) return <Navigate to={`/addphone${next ? `?next=${encodeURIComponent(next)}` : ""}`} replace />;
   if (addPhone && !user) return <Navigate to="/login" replace />;
 
+  /** After a code: offer a passkey once per device (unless they have one already), then go on. */
   const done = async () => {
+    let offer = passkeysSupported() && !offerDismissed();
+    if (offer) offer = await auth.passkeys().then((r) => r.passkeys.length === 0, () => false);
+    if (offer) setOffering(true);
     await refresh();
     toast.success(addPhone ? "Phone verified. You're all set." : "You're signed in.");
-    navigate(next || takeRememberedNext() || "/", { replace: true });
+    if (!offer) goOn();
   };
+
+  async function passkeySignIn() {
+    setPasskeyBusy(true);
+    setPasskeyError(null);
+    try {
+      await signInWithPasskey(remember);
+      await refresh();
+      toast.success("You're signed in.");
+      goOn();
+    } catch (err) {
+      if (!cancelled(err)) setPasskeyError(err.message);
+      setPasskeyBusy(false);
+    }
+  }
 
   return (
     <div className="split">
@@ -200,6 +266,12 @@ export default function SignIn({ mode }) {
               <a href={auth.googleUrl(remember)} className="btn btn-outline btn-lg btn-block" onClick={() => rememberNext(next)}>
                 <GoogleLogo />Continue with Google
               </a>
+              {passkeysSupported() && (
+                <button type="button" className="btn btn-outline btn-lg btn-block" disabled={passkeyBusy} onClick={passkeySignIn}>
+                  <PasskeyIcon />{passkeyBusy ? "Waiting for your passkey…" : "Sign in with a passkey"}
+                </button>
+              )}
+              {passkeyError && <span className="field-error" role="alert">{passkeyError}</span>}
               <div style={{ display: "flex", alignItems: "center", gap: 12, color: "var(--muted)", fontSize: 14 }}>
                 <span style={{ flex: 1, height: 1, background: "var(--line)" }} />or use your phone<span style={{ flex: 1, height: 1, background: "var(--line)" }} />
               </div>

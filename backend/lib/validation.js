@@ -158,6 +158,17 @@ export const nearbyQuery = z.object({
 
 export const sendOtpBody = z.object({ phone });
 export const verifyOtpBody = z.object({ phone, otp, remember: z.boolean().optional() });
+
+// Passkeys: the browser's WebAuthn response (checked in full by @simplewebauthn/server).
+const webauthnResponse = z.looseObject({
+  id: z.string().min(1).max(1024),
+  rawId: z.string().min(1).max(1024),
+  type: z.literal("public-key"),
+  response: z.looseObject({ clientDataJSON: z.string().max(10_000) }),
+});
+export const passkeyRegisterBody = z.object({ response: webauthnResponse });
+export const passkeyLoginBody = z.object({ response: webauthnResponse, remember: z.boolean().optional() });
+export const passkeyRemoveBody = z.object({ id: z.string().min(1).max(1024) });
 export const orgSearchBody = z.object({ place_id: placeId });
 
 // Public usernames: 3-20 characters, lowercase letters, digits, dots and underscores; starts with

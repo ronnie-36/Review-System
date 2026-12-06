@@ -37,3 +37,6 @@ export const FlagIcon = ({ size = 15 }) => (
 export const HiddenIcon = ({ size = 20 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" {...base} style={{ flex: "none", marginTop: 1 }}><path d="M3 12s3.5-7 9-7 9 7 9 7-3.5 7-9 7-9-7-9-7z" /><path d="M4 4l16 16" /></svg>
 );
+export const PasskeyIcon = ({ size = 18 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" {...base}><circle cx="8" cy="8" r="4" /><path d="M2 21c.8-3.5 3.2-5.5 6-5.5 1.3 0 2.4.4 3.4 1.1" /><circle cx="17" cy="14" r="2.5" /><path d="M17 16.5V22M17 19.5h2" /></svg>
+);

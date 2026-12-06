@@ -54,6 +54,10 @@ export default function Privacy() {
           <strong>Sign-in sessions:</strong> a record of each signed-in session (when it started and ends) so signing out really ends it, on one device or all of them
           (My reviews). It's deleted when the session ends or expires.
         </li>
+        <li>
+          <strong>Passkeys</strong> (if you add one): the passkey's public key, which password manager holds it (for example Google Password Manager), and when you
+          added and last used it. The private part never leaves your device or password manager. Remove a passkey any time in My reviews.
+        </li>
         <li><strong>Browser storage:</strong> your light or dark mode choice, whether you closed the "Why trust these reviews" box, and where to return after signing in.</li>
         <li>
           <strong>Location:</strong> if you allow it, your browser's location only centres the map. We don't store it. The map area you're looking at is sent to our server to

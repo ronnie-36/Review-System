@@ -101,3 +101,11 @@ export const reportLimiter = limiter({
   keyGenerator: byUserOrIp,
   skipFailedRequests: true, // e.g. "you can't report your own review" doesn't count
 });
+
+// Passkey sign-in and setup (no cost, but each try is a database and crypto check).
+export const passkeyLimiter = limiter({
+  name: "passkey",
+  windowMinutes: 15,
+  limit: 30,
+  message: "Too many attempts. Try again in 15 minutes.",
+});
