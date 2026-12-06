@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import ProfileCard from "../components/ProfileCard.jsx";
-import SessionsPanel from "../components/SessionsPanel.jsx";
 import InfoPanel from "../components/InfoPanel.jsx";
 import ReviewCard from "../components/ReviewCard.jsx";
 import TopBar from "../components/TopBar.jsx";
@@ -103,7 +102,6 @@ export default function MyReviews() {
           </p>
           {list && list.length > 0 && <p className="small muted" style={{ margin: 0 }}>{counted} of these count toward a place's rating.</p>}
         </InfoPanel>
-        <SessionsPanel />
         </aside>
       </div>
     </div>

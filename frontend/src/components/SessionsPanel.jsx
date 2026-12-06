@@ -5,7 +5,6 @@ import { auth } from "../lib/api.js";
 import { addPasskey, cancelled, passkeysSupported } from "../lib/passkeys.js";
 import { useAuth } from "../lib/session.jsx";
 import { PasskeyIcon } from "./Icons.jsx";
-import InfoPanel from "./InfoPanel.jsx";
 
 const date = (value) => new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
@@ -76,7 +75,7 @@ function Passkeys() {
   );
 }
 
-/** Sign-in and security: passkeys, and "Sign out of all devices" (asks once to confirm). */
+/** Account page: passkeys, and "Sign out of all devices" (asks once to confirm). */
 export default function SessionsPanel() {
   const { refresh } = useAuth();
   const navigate = useNavigate();
@@ -97,7 +96,8 @@ export default function SessionsPanel() {
   }
 
   return (
-    <InfoPanel title="Sign-in and security" hint="Passkeys, sign out everywhere">
+    <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }} aria-labelledby="security-title">
+      <h2 id="security-title" style={{ fontSize: 20, margin: 0 }}>Sign-in and security</h2>
       <Passkeys />
       <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
         <p className="small" style={{ margin: 0, color: "var(--text-2)" }}>
@@ -116,6 +116,6 @@ export default function SessionsPanel() {
           </button>
         )}
       </div>
-    </InfoPanel>
+    </section>
   );
 }
