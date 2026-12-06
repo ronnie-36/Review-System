@@ -168,7 +168,7 @@ export default function MapPanel({ focus, selectedOrgId, selectedPlace, onSelect
             map,
             position: orgLocation(org),
             content: el,
-            title: org.name,
+            // No `title`: browsers show it as a tooltip next to our own name label. The chip has an aria-label.
             zIndex: org.orgID === selected ? 10 : 1,
             // Our chip carries the place's name, so Google's own label for it can step aside.
             // Rated places always show; places nobody has reviewed yet give way when crowded.
