@@ -1,0 +1,21 @@
+# Free uptime alert: checks the live site every 30 minutes. A failed run makes GitHub email the
+# person who last changed this schedule (Settings → Notifications → Actions: failed workflows).
+name: Site uptime
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: GET /api/health (3 tries; the backend may be starting up)
+        run: |
+          for i in 1 2 3; do
+            body="$(curl -sS --max-time 30 https://starstone.rahul.kr/api/health || true)"
+            if [[ "$body" == *'"status":"ok"'* ]]; then echo "OK: $body"; exit 0; fi
+            echo "Try $i failed: ${body:-no response}"; sleep 20
+          done
+          echo "::error::https://starstone.rahul.kr/api/health is failing"; exit 1

@@ -49,3 +49,12 @@ test("Solana requests fall back to the next RPC when one fails or is rate-limite
   assert.equal(allLimited.status, 429, "if all are rate-limited, the last answer is returned");
   await assert.rejects(fallbackFetch(["b"], fakeFetch)("b", {}), /ECONNREFUSED/);
 });
+
+test("the scheduled job warns when the server wallet is low", async () => {
+  const { walletReport } = await import("../scripts/repair-storage.js");
+  const [severity, message, fields] = walletReport({ address: "W", sol: 1.5 }, 2);
+  assert.equal(severity, "WARNING");
+  assert.equal(fields.event, "wallet_low", "the Cloud Monitoring alert matches this field");
+  assert.match(message, /1\.500 SOL/);
+  assert.equal(walletReport({ address: "W", sol: 14.4 }, 2)[2].event, "wallet_ok");
+});

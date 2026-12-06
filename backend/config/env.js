@@ -69,6 +69,8 @@ const schema = z.object({
   // paid Filebase plans only). "off" keeps media on Pinata only. Review documents are always
   // stored with both providers.
   MEDIA_BACKUP: z.enum(["off", "filebase-pin"]).default("off"),
+  // The scheduled job warns (and Cloud Monitoring emails) when the server wallet drops below this.
+  WALLET_LOW_SOL: z.coerce.number().positive().default(2),
   FILEBASE_PINNING_API: z.url().default("https://api.filebase.io/v1/ipfs"),
   // Extra read gateways tried after Pinata's and Filebase's, comma-separated, each ending in /ipfs/.
   // Every document fetched is checked against its CID, so untrusted gateways are safe here.
