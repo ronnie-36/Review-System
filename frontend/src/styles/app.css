@@ -247,6 +247,10 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .map-chip.is-selected { background: var(--ink); color: #ffffff; }
 .map-chip.is-selected .map-chip-name { color: var(--on-ink-muted); }
 .is-compact .map-chip:not(.is-selected):not(:hover):not(:focus-visible) .map-chip-name { display: none; }
+/* Zoomed out, the name on hover floats above the chip instead of widening it: Google re-checks
+   marker overlaps when a chip changes size, so a wider chip could be hidden by its neighbour,
+   lose the hover, shrink, reappear and flicker. */
+.is-compact .map-chip:not(.is-selected) .map-chip-name { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); max-width: 220px; padding: 4px 8px; border-radius: 6px; background: var(--surface); color: var(--text); box-shadow: 0 1px 6px rgba(var(--shadow-rgb), 0.25); pointer-events: none; }
 .map-chip:hover, .map-chip:focus-visible { z-index: 1; }
 .map-dot { display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--mint); border: 3px solid var(--ink); box-shadow: 0 1px 4px rgba(var(--shadow-rgb), 0.3); transform: translateY(50%); }
 .map-me { display: block; width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #ffffff; box-shadow: 0 0 0 6px rgba(26, 115, 232, 0.2), 0 1px 4px rgba(0, 0, 0, 0.3); transform: translateY(50%); }
