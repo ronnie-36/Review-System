@@ -6,7 +6,7 @@ browser ──https──▶ starstone.rahul.kr  (Cloudflare Pages: the site)
                                                                                  ├─ TiDB (MySQL), Upstash (Redis)
                                                                                  ├─ Solana devnet (Helius, public RPC as fallback)
                                                                                  └─ Pinata + Filebase (IPFS)
-Cloud Scheduler (hourly) ──▶ Cloud Run job "starstone-repair" (IPFS repair queue)
+Cloud Scheduler (every 6 h) ──▶ Cloud Run job "starstone-repair" (IPFS repair queue)
 ```
 
 - The site and its API share one origin, so the session cookie is first-party and there's no CORS. Cloud Run
