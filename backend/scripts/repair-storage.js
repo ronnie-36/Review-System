@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Scheduled upkeep, run once and exit (Cloud Run Job "starstone-repair", every 6 hours, see deploy/):
 // 1. works through the IPFS repair queue (copies that failed to store with Pinata or Filebase);
-// 2. checks the server wallet's balance. Below WALLET_LOW_SOL it logs a `wallet_low` warning, which
+// 2. deletes expired sign-in sessions;
+// 3. checks the server wallet's balance. Below WALLET_LOW_SOL it logs a `wallet_low` warning, which
 //    a Cloud Monitoring alert turns into an email (deploy/setup-monitoring.sh).
 // Logs are JSON lines, which Cloud Logging reads as structured entries with a severity.
 import { pathToFileURL } from "node:url";
@@ -9,6 +10,7 @@ import config from "../config/env.js";
 import { closePool } from "../config/db.js";
 import { closeRedis } from "../config/redis.js";
 import { walletBalance } from "../services/chainService.js";
+import { removeExpired } from "../services/sessionService.js";
 import { processReplicationQueue } from "../services/ipfsService.js";
 
 const log = (severity, message, fields = {}) => console.log(JSON.stringify({ severity, message, ...fields }));
@@ -28,6 +30,12 @@ async function main() {
     if (failed) process.exitCode = 1;
   } catch (err) {
     log("ERROR", `IPFS repair failed: ${err.message}`);
+    process.exitCode = 1;
+  }
+  try {
+    log("INFO", `Expired sessions deleted: ${await removeExpired()}`);
+  } catch (err) {
+    log("ERROR", `Couldn't delete expired sessions: ${err.message}`);
     process.exitCode = 1;
   }
   try {

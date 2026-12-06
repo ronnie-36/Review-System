@@ -25,7 +25,7 @@ function GoogleLogo() {
 }
 
 /** Phone number, then the 6-digit code. Calls onDone() once signed in. */
-function PhoneForm({ onDone, submitLabel }) {
+function PhoneForm({ onDone, submitLabel, remember }) {
   const [phone, setPhone] = useState();
   const [code, setCode] = useState("");
   const [sentTo, setSentTo] = useState(null);
@@ -62,7 +62,7 @@ function PhoneForm({ onDone, submitLabel }) {
     if (!/^\d{6}$/.test(code)) return setError("Enter the 6-digit code from the text message.");
     setBusy(true);
     try {
-      await auth.verifyCode(sentTo, code);
+      await auth.verifyCode(sentTo, code, remember || undefined);
       await onDone();
     } catch (err) {
       setError(
@@ -133,6 +133,7 @@ export default function SignIn({ mode }) {
   const [params] = useSearchParams();
   const { user, signedIn, needsPhone, loading, refresh } = useAuth();
   const next = safeNext(params.get("next"));
+  const [remember, setRemember] = useState(false);
 
   if (loading) return <LoadingPage label="Checking sign-in" />;
   if (signedIn) {
@@ -192,7 +193,11 @@ export default function SignIn({ mode }) {
 
           {!addPhone && (
             <>
-              <a href={auth.googleUrl()} className="btn btn-outline btn-lg btn-block" onClick={() => rememberNext(next)}>
+              <label className="check">
+                <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+                <span>Keep me signed in for 30 days <span className="muted">(only on your own device)</span></span>
+              </label>
+              <a href={auth.googleUrl(remember)} className="btn btn-outline btn-lg btn-block" onClick={() => rememberNext(next)}>
                 <GoogleLogo />Continue with Google
               </a>
               <div style={{ display: "flex", alignItems: "center", gap: 12, color: "var(--muted)", fontSize: 14 }}>
@@ -201,7 +206,7 @@ export default function SignIn({ mode }) {
             </>
           )}
 
-          <PhoneForm onDone={done} submitLabel={addPhone ? "Verify phone" : "Sign in"} />
+          <PhoneForm onDone={done} submitLabel={addPhone ? "Verify phone" : "Sign in"} remember={!addPhone && remember} />
 
           <p className="small muted" style={{ margin: 0 }}>
             By continuing, you agree to the <Link to="/terms">terms</Link> and <Link to="/privacy">privacy policy</Link>. Reviews you post are public and permanent.
