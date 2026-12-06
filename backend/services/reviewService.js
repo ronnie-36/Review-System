@@ -15,6 +15,7 @@ import * as userService from "./userService.js";
 // Pages are keyed by that version, so one bump makes every cached page of the list stale (an
 // older page's "current" flags change when its author posts an update).
 const CACHE_SECONDS = 10 * 60;
+const FIRST_PAGE = 10; // the page size the site asks for (pageQuery's default)
 const versionKey = (kind, id) => `cache:ver:${kind}:${id}`;
 
 async function listVersion(kind, id) {
@@ -42,7 +43,9 @@ async function withAuthorNames(page) {
 }
 
 // The cache is an optimisation: if Redis is down, read and write straight through.
-async function cachedPage(kind, id, pageKey, compute) {
+// `mustInclude` (a review address): only cache the page if it contains that review. Used when
+// warming lists right after a post, in case the RPC node hasn't caught up with it yet.
+async function cachedPage(kind, id, pageKey, compute, { mustInclude } = {}) {
   const version = await listVersion(kind, id);
   const key = version === null ? null : `cache:reviews:${kind}:${id}:v${version}:${pageKey}`;
   if (key) {
@@ -55,7 +58,9 @@ async function cachedPage(kind, id, pageKey, compute) {
   }
   const value = await compute();
   // Don't cache a page with missing content, so a brief gateway problem doesn't stick.
-  if (key && !value.reviews.some((r) => r.contentUnavailable)) {
+  const complete = !value.reviews.some((r) => r.contentUnavailable);
+  const caughtUp = !mustInclude || value.reviews.some((r) => r.reviewID === mustInclude);
+  if (key && complete && caughtUp) {
     kv.set(key, JSON.stringify(value), CACHE_SECONDS).catch(() => {});
   }
   return value;
@@ -220,7 +225,16 @@ export async function addReview(input, userId, timing = {}) {
   orgService
     .applyRating(org.orgID, input.rating, eligibility.current?.rating ?? null)
     .catch((err) => console.error("Rating totals update failed:", err.message));
-  bumpVersions(org.orgID, userId);
+  // Rebuild what the person sees next (the place's first page and star breakdown, their own list)
+  // so it's already cached; only pages that contain the new review are kept.
+  const reviewId = address.toBase58();
+  bumpVersions(org.orgID, userId).then(() =>
+    Promise.all([
+      getOrgReviewPage(org.orgID, { limit: FIRST_PAGE }, { mustInclude: reviewId }),
+      getRatingBreakdown(org.orgID, { mustInclude: reviewId }),
+      getUserReviewPage(userId, { limit: FIRST_PAGE }, { mustInclude: reviewId }),
+    ]).catch((err) => console.error("Warming lists after a post failed:", err.message))
+  );
   rememberEligibility(userId, org.orgID, {
     current: { address, rating: input.rating, createdAt: new Date() },
     nextAllowedAt: new Date(Date.now() + chain.REVIEW_COOLDOWN_SECS * 1000),
@@ -246,14 +260,14 @@ const ORDER = {
  *   and the breakdown count), paged with `offset` (from nextOffset). This reads every review
  *   account of the place (not their documents), so it's cached like any list.
  */
-export async function getOrgReviewPage(orgId, { before, limit, rating, sort = "newest", offset = 0 }) {
+export async function getOrgReviewPage(orgId, { before, limit, rating, sort = "newest", offset = 0 }, { mustInclude } = {}) {
   const org = await orgService.findById(orgId);
   if (!org) throw createError(404, "Organization not found");
   if (!rating && sort === "newest") {
     const page = await cachedPage("org", orgId, `${before ?? "first"}:${limit}`, async () => {
       const page = await chain.fetchOrgReviewPage(org.chainID, { before, limit });
       return { reviews: await presentAll(page.reviews), nextBefore: page.nextBefore, nextOffset: null };
-    });
+    }, { mustInclude });
     return withAuthorNames(page);
   }
   const page = await cachedPage("org", orgId, `r${rating ?? "all"}:${sort}:o${offset}:${limit}`, async () => {
@@ -275,7 +289,7 @@ export async function getOrgReviewPage(orgId, { before, limit, rating, sort = "n
  * How a place's rating is made up: { counts: {1..5}, total }, from each person's current review
  * (hidden reviews included: their ratings still count). Cached until the next review of the place.
  */
-export async function getRatingBreakdown(orgId) {
+export async function getRatingBreakdown(orgId, { mustInclude } = {}) {
   const org = await orgService.findById(orgId);
   if (!org) throw createError(404, "Organization not found");
   const version = await listVersion("org", orgId);
@@ -285,9 +299,11 @@ export async function getRatingBreakdown(orgId) {
     if (hit) return JSON.parse(hit);
   }
   const counts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-  for (const r of await chain.fetchOrgReviews(org.chainID)) if (r.current) counts[r.data.rating]++;
+  const reviews = await chain.fetchOrgReviews(org.chainID);
+  for (const r of reviews) if (r.current) counts[r.data.rating]++;
   const value = { counts, total: Object.values(counts).reduce((a, b) => a + b, 0) };
-  if (key) kv.set(key, JSON.stringify(value), CACHE_SECONDS).catch(() => {});
+  const caughtUp = !mustInclude || reviews.some((r) => String(r.address) === mustInclude);
+  if (key && caughtUp) kv.set(key, JSON.stringify(value), CACHE_SECONDS).catch(() => {});
   return value;
 }
 
@@ -342,9 +358,9 @@ export async function setMyUsername(user, username) {
 }
 
 /** One page of a user's reviews, newest first, each with the org it's about. */
-export async function getUserReviewPage(userId, { before, limit }) {
+export async function getUserReviewPage(userId, { before, limit }, { mustInclude } = {}) {
   const page = await cachedPage("user", userId, `${before ?? "first"}:${limit}`, async () => {
     return withOrgs(await chain.fetchUserReviewPage(userChainId(userId), { before, limit }));
-  });
+  }, { mustInclude });
   return withAuthorNames(page);
 }
