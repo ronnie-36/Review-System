@@ -1,0 +1,32 @@
+# Free low-wallet alert: once a day, reads the server wallet's devnet balance (a public on-chain
+# fact) and fails below WALLET_LOW_SOL, so GitHub emails you. Set the repository variables
+# STARSTONE_WALLET (the address: `solana address`) and optionally WALLET_LOW_SOL (default 2).
+name: Server wallet balance
+on:
+  schedule:
+    - cron: "30 3 * * *" # 09:00 IST
+  workflow_dispatch:
+permissions: {}
+jobs:
+  balance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      WALLET: ${{ vars.STARSTONE_WALLET }}
+      LOW: ${{ vars.WALLET_LOW_SOL || '2' }}
+    steps:
+      - name: Check balance
+        run: |
+          [[ -n "$WALLET" ]] || { echo "::error::Set the repository variable STARSTONE_WALLET"; exit 1; }
+          for try in 1 2 3; do
+            lamports="$(curl -sS --max-time 20 https://api.devnet.solana.com -H 'Content-Type: application/json' \
+              -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getBalance\",\"params\":[\"$WALLET\"]}" \
+              | jq -r '.result.value // empty')" || true
+            [[ -n "$lamports" ]] && break; sleep 10
+          done
+          [[ -n "$lamports" ]] || { echo "::error::Couldn't read the balance from devnet"; exit 1; }
+          sol="$(echo "scale=3; $lamports / 1000000000" | bc)"
+          echo "Server wallet: $sol SOL (alert below $LOW)"
+          if (( $(echo "$sol < $LOW" | bc) )); then
+            echo "::error::Server wallet is low: $sol SOL. Top it up at https://faucet.solana.com"; exit 1
+          fi

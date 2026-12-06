@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Email alerts for the live site, in Cloud Monitoring. Safe to run again (existing pieces are kept).
+# PAID, optional: email alerts for the live site in Cloud Monitoring. Not run today: the free alerts
+# are GitHub Actions workflows (.github/workflows/uptime.yml and wallet.yml). Safe to run again.
 #   deploy/setup-monitoring.sh you@example.com
 # 1. Uptime check: GET $SITE_URL/api/health from 3 regions every 15 min (through Cloudflare and the
 #    proxy, so it covers the whole path). Alert when more than one region fails.
