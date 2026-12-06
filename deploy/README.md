@@ -6,7 +6,8 @@ browser ──https──▶ starstone.rahul.kr  (Cloudflare Pages: the site)
                                                                                  ├─ TiDB (MySQL), Upstash (Redis)
                                                                                  ├─ Solana devnet (Helius, public RPC as fallback)
                                                                                  └─ Pinata + Filebase (IPFS)
-Cloud Scheduler (every 6 h) ──▶ Cloud Run job "starstone-repair" (IPFS repair queue)
+Cloud Scheduler (every 6 h) ──▶ Cloud Run job "starstone-repair" (IPFS repair queue, wallet balance check)
+Cloud Monitoring ──▶ uptime check on /api/health; email alerts (site down, wallet low)
 ```
 
 - The site and its API share one origin, so the session cookie is first-party and there's no CORS. Cloud Run
@@ -31,6 +32,7 @@ deploy/push-secrets.sh                    # settings + wallet -> Secret Manager 
 deploy/deploy-backend.sh                  # build and deploy the API, the repair job and its schedule
 cd frontend && npx wrangler pages project create starstone --production-branch main && cd ..
 deploy/deploy-frontend.sh --set-proxy     # point the proxy at the API, build and publish the site
+deploy/setup-monitoring.sh you@example.com   # uptime check + email alerts (site down, wallet low)
 ```
 
 Then in Cloudflare: Pages → starstone → Custom domains → add `starstone.rahul.kr`, and add the DNS record it
@@ -56,4 +58,6 @@ Schema changes: run the new file in `backend/schema/migrations/` against TiDB be
   `deploy/deploy-frontend.sh --set-proxy`.
 - Every API call 404s through the site: `PROXY_SECRET` differs between the backend secret and Pages; run
   `deploy/push-secrets.sh`, `deploy/deploy-backend.sh`, then `deploy/deploy-frontend.sh --set-proxy`.
+- "Starstone wallet is low" email: top up the server wallet (devnet: https://faucet.solana.com). The threshold is
+  `WALLET_LOW_SOL` (default 2). Each repair job run logs the balance (`Server wallet: … SOL`).
 - Logs: Cloud Run → starstone-api → Logs (`Server-Timing` headers show slow review posts).

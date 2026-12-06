@@ -245,3 +245,10 @@ const withAddresses = (addresses, accounts) =>
   addresses
     .map((address, i) => ({ address: address.toBase58(), data: accounts[i] }))
     .filter((r) => r.data);
+
+/** The server wallet (pays for and signs every write): its address and balance in SOL. */
+export async function walletBalance() {
+  const { provider } = getProgram();
+  const lamports = await provider.connection.getBalance(provider.wallet.publicKey);
+  return { address: provider.wallet.publicKey.toBase58(), sol: lamports / 1e9 };
+}
