@@ -123,11 +123,41 @@ function assertCanReview({ current, nextAllowedAt }) {
   }
 }
 
+// Whether a person may review a place only changes when they post a review of it (or when the
+// cooldown runs out, which is worked out from the stored date). Reading it from the chain takes
+// 1.5-2.5 s, so it's cached per person and place, and written straight away when they post.
+// Display only: posting always re-reads the chain, and the program enforces the rule.
+const ELIGIBILITY_SECONDS = 24 * 60 * 60;
+const eligibilityKey = (userId, orgId) => `cache:elig:${userId}:${orgId}`;
+
+function rememberEligibility(userId, orgId, { current, nextAllowedAt }) {
+  const value = {
+    current: current && { address: current.address.toString(), rating: current.rating, createdAt: current.createdAt },
+    nextAllowedAt,
+  };
+  return kv.set(eligibilityKey(userId, orgId), JSON.stringify(value), ELIGIBILITY_SECONDS).catch(() => {});
+}
+
+async function cachedEligibility(org, userId) {
+  const hit = await kv.get(eligibilityKey(userId, org.orgID)).catch(() => null);
+  if (hit) {
+    const { current, nextAllowedAt } = JSON.parse(hit);
+    return {
+      current: current && { ...current, createdAt: new Date(current.createdAt) },
+      nextAllowedAt: nextAllowedAt && new Date(nextAllowedAt),
+    };
+  }
+  const fresh = await chain.reviewEligibility(org.chainID, userChainId(userId));
+  rememberEligibility(userId, org.orgID, fresh);
+  return fresh;
+}
+
 /** Whether the user can review an org now, and their current review of it if any. */
 export async function getEligibility(orgId, userId) {
   const org = await orgService.findById(orgId);
   if (!org) throw createError(404, "Organization not found");
-  const { current, nextAllowedAt } = await chain.reviewEligibility(org.chainID, userChainId(userId));
+  const { current, nextAllowedAt: until } = await cachedEligibility(org, userId);
+  const nextAllowedAt = until && until > new Date() ? until : null;
   return {
     canReview: !nextAllowedAt,
     nextAllowedAt: nextAllowedAt?.toISOString() ?? null,
@@ -191,6 +221,10 @@ export async function addReview(input, userId, timing = {}) {
     .applyRating(org.orgID, input.rating, eligibility.current?.rating ?? null)
     .catch((err) => console.error("Rating totals update failed:", err.message));
   bumpVersions(org.orgID, userId);
+  rememberEligibility(userId, org.orgID, {
+    current: { address, rating: input.rating, createdAt: new Date() },
+    nextAllowedAt: new Date(Date.now() + chain.REVIEW_COOLDOWN_SECS * 1000),
+  });
   // Asks Filebase to pin the media CIDs (a few small API calls; no file bytes through this
   // server). Does nothing while MEDIA_BACKUP is off. Never throws; failures are queued.
   ipfs.backUpMedia(mediaCids).catch(() => {});
