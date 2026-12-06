@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import express from "express";
 import createError from "http-errors";
 import { nanoid } from "nanoid";
@@ -17,20 +18,50 @@ const router = express.Router();
 const ALREADY_HAS_PHONE = "User already has a phone registered.";
 const PHONE_EXISTS = "Phone number exists.";
 
+// Google sign-in is protected against login CSRF with the OAuth `state` parameter: a random value
+// goes to Google and into a short-lived httpOnly cookie, and the callback only proceeds when the
+// two match. (There are no server sessions, so the cookie holds it.) SameSite=Lax still sends the
+// cookie on Google's top-level redirect back to us.
+const STATE_COOKIE = "oauth_state";
+const stateCookieOptions = () => ({
+  httpOnly: true,
+  secure: config.isProduction,
+  sameSite: "lax",
+  path: "/", // the dev proxy serves this route under /api, so don't tie the cookie to one path
+  maxAge: 10 * 60 * 1000,
+});
+const GOOGLE_FAILED = `${config.FRONTEND_LINK}/login?error=google`;
+
+const sameState = (a, b) => {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length || a.length < 32) return false;
+  return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+};
+
 // @route GET /auth/google -> Google consent screen
-router.get("/google", passport.authenticate("google", { session: false }));
+router.get("/google", (req, res, next) => {
+  const state = crypto.randomBytes(32).toString("base64url");
+  res.cookie(STATE_COOKIE, state, stateCookieOptions());
+  passport.authenticate("google", { session: false, state })(req, res, next);
+});
 
 // @route GET /auth/google/callback
 router.get(
   "/google/callback",
-  passport.authenticate("google", {
-    session: false,
-    failureRedirect: `${config.FRONTEND_LINK}/login?error=google`,
-  }),
-  (req, res) => {
-    setSessionCookie(res, req.user.id);
-    res.redirect(`${config.FRONTEND_LINK}/${req.user.phone ? "" : "addphone"}`);
-  }
+  (req, res, next) => {
+    const expected = req.cookies?.[STATE_COOKIE];
+    res.clearCookie(STATE_COOKIE, { ...stateCookieOptions(), maxAge: undefined });
+    if (!sameState(req.query.state, expected)) return res.redirect(GOOGLE_FAILED);
+    next();
+  },
+  // Any failure (no verified email, a reused or expired code, Google or the database down) goes
+  // back to the sign-in page, which says Google sign-in didn't work, instead of an error page.
+  (req, res, next) =>
+    passport.authenticate("google", { session: false }, (err, user) => {
+      if (err) console.error("Google sign-in failed:", err.message);
+      if (err || !user) return res.redirect(GOOGLE_FAILED);
+      setSessionCookie(res, user.id);
+      res.redirect(`${config.FRONTEND_LINK}/${user.phone ? "" : "addphone"}`);
+    })(req, res, next)
 );
 
 // @route POST /auth/phone {phone} -> sends an OTP

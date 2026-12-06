@@ -184,6 +184,12 @@ export default function SignIn({ mode }) {
             </p>
           </div>
 
+          {!addPhone && params.get("error") === "google" && (
+            <div className="notice warn" role="alert">
+              <span>Google sign-in didn't work. Please try again, or use your phone number.</span>
+            </div>
+          )}
+
           {!addPhone && (
             <>
               <a href={auth.googleUrl()} className="btn btn-outline btn-lg btn-block" onClick={() => rememberNext(next)}>
