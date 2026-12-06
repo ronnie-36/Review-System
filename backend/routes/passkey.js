@@ -7,7 +7,8 @@ import { passkeyLoginBody, passkeyRegisterBody, passkeyRemoveBody } from "../lib
 import * as passkeys from "../services/passkeyService.js";
 
 const router = express.Router();
-router.use(passkeyLimiter);
+// Limits only the steps that do the checking (not viewing your list); the general API limit
+// covers everything.
 
 // @route GET /auth/passkey -> the signed-in user's passkeys
 router.get("/", requireUser(), async (req, res) => {
@@ -15,12 +16,12 @@ router.get("/", requireUser(), async (req, res) => {
 });
 
 // @route POST /auth/passkey/register/options -> options for navigator.credentials.create
-router.post("/register/options", requireUser(), async (req, res) => {
+router.post("/register/options", passkeyLimiter, requireUser(), async (req, res) => {
   res.json(await passkeys.registrationOptions(req.user, req.authSession.sid));
 });
 
 // @route POST /auth/passkey/register/verify {response}
-router.post("/register/verify", requireUser(), validate(passkeyRegisterBody), async (req, res) => {
+router.post("/register/verify", passkeyLimiter, requireUser(), validate(passkeyRegisterBody), async (req, res) => {
   const passkey = await passkeys.register(req.user, req.authSession.sid, req.body.response);
   res.json({ status: "success", passkey });
 });
@@ -32,12 +33,12 @@ router.post("/remove", requireUser(), validate(passkeyRemoveBody), async (req, r
 });
 
 // @route POST /auth/passkey/login/options -> options for navigator.credentials.get
-router.post("/login/options", async (req, res) => {
+router.post("/login/options", passkeyLimiter, async (req, res) => {
   res.json(await passkeys.authenticationOptions());
 });
 
 // @route POST /auth/passkey/login/verify {response, remember?} -> signs in
-router.post("/login/verify", validate(passkeyLoginBody), async (req, res) => {
+router.post("/login/verify", passkeyLimiter, validate(passkeyLoginBody), async (req, res) => {
   const userId = await passkeys.authenticate(req.body.response);
   await startSession(res, userId, { remember: Boolean(req.body.remember), previousSid: req.authSession?.sid });
   res.json({ status: "success", message: "Signed in" });

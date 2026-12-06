@@ -54,3 +54,8 @@ test("challenges are read from the browser's client data; providers get readable
   assert.equal(providerName("ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"), "Google Password Manager");
   assert.equal(providerName("00000000-0000-0000-0000-000000000000"), "Passkey");
 });
+
+test("viewing your passkeys doesn't use up the passkey attempt limit", async () => {
+  for (let i = 0; i < 45; i++) await request(app).get("/auth/passkey");
+  assert.equal((await request(app).post("/auth/passkey/login/options").send({})).status, 200);
+});
