@@ -68,12 +68,18 @@ export const MenuIcon = ({ size = 22 }) => (
 /** Phone navigation: a sheet that slides in from the right (a modal <dialog>). */
 export function NavDrawer({ open, onClose }) {
   const ref = useRef(null);
+  const panel = useRef(null);
   const { signedIn, needsPhone, loading, user, isAdmin, signInTo, signOut, pathname } = useNav();
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal?.();
+    if (open && !dialog.open) {
+      dialog.showModal?.();
+      // showModal focuses the first link (the brand), which draws a focus ring around it.
+      // Focus the panel instead: keyboard users still Tab from the top, nothing looks selected.
+      panel.current?.focus();
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
@@ -89,7 +95,7 @@ export function NavDrawer({ open, onClose }) {
 
   return (
     <dialog ref={ref} className="drawer" aria-label="Menu" onClose={onClose} onCancel={onClose} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="drawer-panel">
+      <div className="drawer-panel" ref={panel} tabIndex={-1}>
         <div className="drawer-head">
           <Link to="/" className="brand" style={{ color: "var(--on-ink)" }} onClick={onClose}>
             <LogoMark size={30} onDark />
