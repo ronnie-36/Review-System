@@ -203,6 +203,10 @@ export default function SignIn({ mode }) {
 
           <PhoneForm onDone={done} submitLabel={addPhone ? "Verify phone" : "Sign in"} />
 
+          <p className="small muted" style={{ margin: 0 }}>
+            By continuing, you agree to the <Link to="/terms">terms</Link> and <Link to="/privacy">privacy policy</Link>. Reviews you post are public and permanent.
+          </p>
+
           {addPhone && (
             <p className="small muted" style={{ margin: 0 }}>
               Signed in as {user.email || user.firstName}.{" "}
