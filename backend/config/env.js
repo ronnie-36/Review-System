@@ -3,7 +3,9 @@ import dotenv from "dotenv";
 import { z } from "zod";
 
 // Tests must not pick up a developer's real credentials from backend/.env.
-if (process.env.NODE_ENV !== "test") dotenv.config({ quiet: true });
+// In production the values come from a file mounted from Secret Manager (ENV_FILE); variables
+// already set by the platform (e.g. Cloud Run's PORT) take precedence over the file.
+if (process.env.NODE_ENV !== "test") dotenv.config({ quiet: true, path: process.env.ENV_FILE || undefined });
 
 const csv = (value) =>
   (value ?? "")
@@ -30,6 +32,10 @@ const schema = z.object({
   // Public URL of this API (used for the Google OAuth callback) and of the frontend (CORS + redirects).
   DOMAIN_LINK: z.url(),
   FRONTEND_LINK: z.url(),
+  // Shared secret the site's /api proxy (frontend/functions/api) sends as X-Starstone-Proxy. When
+  // set, requests without it get 404, so the API can only be reached through the site (and the
+  // client IP the proxy forwards can be trusted). Required in production.
+  PROXY_SECRET: z.string().min(32, "PROXY_SECRET must be at least 32 characters").optional(),
   // Optional cookie Domain attribute, e.g. "starstone.rahul.kr" to share the cookie with api.starstone.rahul.kr.
   COOKIE_DOMAIN: z.string().optional(),
 
@@ -85,11 +91,17 @@ const schema = z.object({
   REDIS_URL: z.string().regex(/^rediss?:\/\//, "REDIS_URL must start with redis:// or rediss://").optional(),
 
   ANCHOR_PROVIDER_URL: z.url(),
+  // Comma-separated RPC URLs tried, in order, when ANCHOR_PROVIDER_URL fails or is rate-limited.
+  SOLANA_FALLBACK_RPC_URLS: z.string().optional(),
   ANCHOR_WALLET: z.string().min(1),
 })
   .refine((env) => env.NODE_ENV !== "production" || env.REDIS_URL, {
     path: ["REDIS_URL"],
     message: "REDIS_URL is required in production",
+  })
+  .refine((env) => env.NODE_ENV !== "production" || env.PROXY_SECRET, {
+    path: ["PROXY_SECRET"],
+    message: "PROXY_SECRET is required in production",
   })
   .refine((env) => env.NODE_ENV !== "production" || env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL !== "true", {
     path: ["DB_ALLOW_PUBLIC_KEY_RETRIEVAL"],
@@ -115,6 +127,7 @@ function load() {
     isProduction: env.NODE_ENV === "production",
     otpAllowedPrefixes: csv(env.OTP_ALLOWED_PREFIXES),
     adminPhones: csv(env.ADMIN_PHONES),
+    solanaFallbackRpcs: csv(env.SOLANA_FALLBACK_RPC_URLS),
     // Read order: our Pinata gateway, Filebase's gateway, then any extras.
     ipfsGateways: [
       `https://${env.PINATA_GATEWAY}/ipfs/`,

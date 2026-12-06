@@ -14,13 +14,39 @@ export const PROGRAM_ID = new web3.PublicKey(idl.address);
 
 let program;
 
+/**
+ * fetch for the Solana connection: tries ANCHOR_PROVIDER_URL, then each SOLANA_FALLBACK_RPC_URLS
+ * entry, when a request fails to connect or is rate-limited / errors (429, 5xx). Requests are
+ * JSON-RPC POSTs, so retrying one elsewhere is safe (a resent transaction has the same signature).
+ */
+export function fallbackFetch(urls, fetchImpl = fetch) {
+  return async (input, init) => {
+    let last;
+    for (const [i, url] of urls.entries()) {
+      try {
+        const res = await fetchImpl(i === 0 ? input : url, init);
+        if (res.status !== 429 && res.status < 500) return res;
+        last = res;
+      } catch (err) {
+        last = err;
+      }
+    }
+    if (last instanceof Error) throw last;
+    return last;
+  };
+}
+
 // Created on first use so the API can start, and serve non-chain routes, even if the RPC or
 // wallet is unavailable.
 export function getProgram() {
   if (!program) {
     const secret = JSON.parse(fs.readFileSync(config.ANCHOR_WALLET, "utf8"));
     const wallet = new Wallet(web3.Keypair.fromSecretKey(Uint8Array.from(secret)));
-    const connection = new web3.Connection(config.ANCHOR_PROVIDER_URL, "confirmed");
+    const fallbacks = config.solanaFallbackRpcs;
+    const connection = new web3.Connection(config.ANCHOR_PROVIDER_URL, {
+      commitment: "confirmed",
+      ...(fallbacks.length ? { fetch: fallbackFetch([config.ANCHOR_PROVIDER_URL, ...fallbacks]) } : {}),
+    });
     const provider = new AnchorProvider(connection, wallet, { commitment: "confirmed" });
     program = new Program(idl, provider);
   }

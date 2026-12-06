@@ -1,0 +1,12 @@
+# What `gcloud run deploy --source backend` must NOT upload to Cloud Build. Secrets stay local:
+# production settings reach the server only through Secret Manager.
+.gcloudignore
+.env
+.env.*
+!.env.example
+node_modules/
+npm-debug.log*
+test/
+scripts/seed-data/
+scripts/seed-local.js
+*.log
