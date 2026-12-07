@@ -1,0 +1,14 @@
+# Cloudflare Worker that starts the alert workflows on time (see worker.js and deploy/README.md).
+# Deploy: deploy/deploy-alert-timer.sh. Free plan: up to 5 Cron Triggers per account; this uses 2.
+name = "starstone-alert-timer"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+[triggers]
+# Keep these equal to the keys of WORKFLOWS in worker.js (UTC).
+crons = ["7,37 * * * *", "30 3 * * *"]
+
+[vars]
+GITHUB_REPO = "ronnie-36/Review-System"
+GITHUB_REF = "main"

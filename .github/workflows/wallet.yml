@@ -1,6 +1,7 @@
 # Free low-wallet alert: once a day, reads the server wallet's devnet balance (a public on-chain
 # fact) and fails below WALLET_LOW_SOL, so GitHub emails you. Set the repository variables
 # STARSTONE_WALLET (the address: `solana address`) and optionally WALLET_LOW_SOL (default 2).
+# Started on time by the Cloudflare Worker in deploy/alert-timer; the schedule below is a backup.
 name: Server wallet balance
 on:
   schedule:
