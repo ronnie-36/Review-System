@@ -7,7 +7,8 @@ browser ──https──▶ starstone.rahul.kr  (Cloudflare Pages: the site)
                                                                                  ├─ Solana devnet (Helius, public RPC as fallback)
                                                                                  └─ Pinata + Filebase (IPFS)
 Cloud Scheduler (every 6 h) ──▶ Cloud Run job "starstone-repair" (IPFS repair queue, wallet balance check)
-GitHub Actions ──▶ every 30 min /api/health, daily wallet balance; a failed run emails you (free)
+Cloudflare Worker "starstone-alert-timer" (cron) ──▶ GitHub Actions: every 30 min /api/health, daily wallet
+                                                  balance; a failed run emails you (free)
 ```
 
 - The site and its API share one origin, so the session cookie is first-party and there's no CORS. Cloud Run
@@ -33,6 +34,7 @@ deploy/deploy-backend.sh                  # build and deploy the API, the repair
 cd frontend && npx wrangler pages project create starstone --production-branch main && cd ..
 deploy/deploy-frontend.sh --set-proxy     # point the proxy at the API, build and publish the site
 gh variable set STARSTONE_WALLET --body "$(solana address)"   # for the daily wallet check (GitHub Actions)
+deploy/deploy-alert-timer.sh --set-token  # starts the alert workflows on time (paste a GitHub token, see below)
 ```
 
 Then in Cloudflare: Pages → starstone → Custom domains → add `starstone.rahul.kr`, and add the DNS record it
@@ -58,9 +60,15 @@ Schema changes: run the new file in `backend/schema/migrations/` against TiDB be
   `deploy/deploy-frontend.sh --set-proxy`.
 - Every API call 404s through the site: `PROXY_SECRET` differs between the backend secret and Pages; run
   `deploy/push-secrets.sh`, `deploy/deploy-backend.sh`, then `deploy/deploy-frontend.sh --set-proxy`.
-- Alerts are free GitHub Actions workflows (`.github/workflows/uptime.yml`, `wallet.yml`): a failed run emails
-  whoever last changed the workflow (GitHub → Settings → Notifications → Actions). GitHub pauses schedules after
-  60 days without repository activity; re-enable them under Actions. `deploy/setup-monitoring.sh <email>` sets up
+- Alerts are free GitHub Actions workflows (`.github/workflows/uptime.yml`, `wallet.yml`). GitHub's own schedules
+  are best effort (runs come hours late or not at all), so the Cloudflare Worker `starstone-alert-timer`
+  (`deploy/alert-timer/`, Cron Triggers, free plan) starts them on time with `workflow_dispatch`; the schedules
+  stay in the workflows as a backup. A failed run emails the owner of the Worker's `GITHUB_TOKEN` (GitHub →
+  Settings → Notifications → Actions). The token is a fine-grained personal access token for this repository
+  only, permission "Actions: Read and write"; when it expires, make a new one and run
+  `deploy/deploy-alert-timer.sh --set-token`. If runs stop appearing under Actions, check the Worker's logs
+  (Cloudflare → Workers → starstone-alert-timer). Schedule changes: edit both `wrangler.toml` and `worker.js`
+  (a test checks), then `deploy/deploy-alert-timer.sh`. `deploy/setup-monitoring.sh <email>` sets up
   the same alerts in Cloud Monitoring instead (about $0.10 a month per alert, so not used).
 - "Server wallet is low" failure: top up the server wallet (devnet: https://faucet.solana.com). The threshold is
   `WALLET_LOW_SOL` (default 2). Each repair job run logs the balance (`Server wallet: … SOL`).

@@ -1,5 +1,7 @@
-# Free uptime alert: checks the live site every 30 minutes. A failed run makes GitHub email the
-# person who last changed this schedule (Settings → Notifications → Actions: failed workflows).
+# Free uptime alert: checks the live site every 30 minutes. A failed run makes GitHub email whoever
+# started it (Settings → Notifications → Actions: failed workflows). GitHub's own schedule is best
+# effort (often hours late), so the Cloudflare Worker in deploy/alert-timer starts it on time
+# through workflow_dispatch; the schedule below stays as a backup.
 name: Site uptime
 on:
   schedule:
