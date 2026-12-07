@@ -101,6 +101,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .atlas-panel { overflow-y: auto; display: flex; flex-direction: column; min-width: 0; }
 .page { min-height: 100vh; display: flex; flex-direction: column; }
 .content { padding: 24px 40px 40px; display: flex; flex-direction: column; gap: 14px; }
+.account-content { max-width: 720px; width: 100%; margin: 0 auto; padding: 32px 24px 56px; display: flex; flex-direction: column; gap: 16px; }
 .content-wide { max-width: 1280px; width: 100%; margin: 0 auto; padding: 32px 40px 56px; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 40px; align-items: start; }
 .split { display: grid; grid-template-columns: minmax(320px, 440px) minmax(0, 1fr); min-height: 100vh; }
 .slab.split-aside { padding: 28px 40px 40px; gap: 24px; }

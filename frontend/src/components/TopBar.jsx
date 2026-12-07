@@ -109,6 +109,7 @@ export function NavDrawer({ open, onClose }) {
         <nav className="drawer-links" aria-label="Main">
           <NavLink to="/" end onClick={onClose}>Explore map</NavLink>
           {signedIn && <NavLink to="/me" onClick={onClose}>My reviews</NavLink>}
+          {signedIn && <NavLink to="/account" onClick={onClose}>Account</NavLink>}
           <NavLink to="/moderation" onClick={onClose}>Moderation log</NavLink>
           {isAdmin && <NavLink to="/admin" onClick={onClose}>Admin</NavLink>}
         </nav>
@@ -169,6 +170,7 @@ export default function TopBar({ brand = false }) {
         <ThemeToggle />
         <NavLink to="/" end className="navlink">Explore map</NavLink>
         {signedIn && <NavLink to="/me" className="navlink">My reviews</NavLink>}
+        {signedIn && <NavLink to="/account" className="navlink">Account</NavLink>}
         {isAdmin && <NavLink to="/admin" className="navlink">Admin</NavLink>}
         {!loading && !signedIn && (
           <Link to={signInTo} className="btn btn-outline-light">{needsPhone ? "Finish signing in" : "Sign in"}</Link>

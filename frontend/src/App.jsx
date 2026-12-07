@@ -13,6 +13,7 @@ import { takeRememberedNext } from "./lib/next.js";
 const SignIn = lazy(() => import("./pages/SignIn.jsx"));
 const WriteReview = lazy(() => import("./pages/WriteReview.jsx"));
 const MyReviews = lazy(() => import("./pages/MyReviews.jsx"));
+const Account = lazy(() => import("./pages/Account.jsx"));
 const Profile = lazy(() => import("./pages/Profile.jsx"));
 const ModerationLog = lazy(() => import("./pages/ModerationLog.jsx"));
 const Admin = lazy(() => import("./pages/Admin.jsx"));
@@ -47,6 +48,7 @@ export default function App() {
         <Route path="/signin" element={<Navigate to="/login" replace />} />
         <Route path="/addphone" element={<SignIn mode="addPhone" />} />
         <Route path="/me" element={<MyReviews />} />
+        <Route path="/account" element={<Account />} />
         <Route path="/u/:address" element={<Profile />} />
         <Route path="/moderation" element={<ModerationLog />} />
         <Route path="/admin" element={<Admin />} />

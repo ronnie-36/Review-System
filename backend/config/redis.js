@@ -103,6 +103,16 @@ export const kv = {
     return (await getRedis()).incr(key);
   },
 
+  /** Reads and deletes a key in one step (single-use values such as challenges); null if absent. */
+  async take(key) {
+    if (!usingRedis()) {
+      const value = memGet(key);
+      memory.delete(key);
+      return value ?? null;
+    }
+    return (await getRedis()).getDel(key);
+  },
+
   async del(...keys) {
     if (!usingRedis()) return keys.forEach((k) => memory.delete(k));
     await (await getRedis()).del(keys);

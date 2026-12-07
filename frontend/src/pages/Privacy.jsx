@@ -52,7 +52,11 @@ export default function Privacy() {
         </li>
         <li>
           <strong>Sign-in sessions:</strong> a record of each signed-in session (when it started and ends) so signing out really ends it, on one device or all of them
-          (My reviews). It's deleted when the session ends or expires.
+          (Account page). It's deleted when the session ends or expires.
+        </li>
+        <li>
+          <strong>Passkeys</strong> (if you add one): the passkey's public key, which password manager holds it (for example Google Password Manager), and when you
+          added and last used it. The private part never leaves your device or password manager. Remove a passkey any time on the Account page.
         </li>
         <li><strong>Browser storage:</strong> your light or dark mode choice, whether you closed the "Why trust these reviews" box, and where to return after signing in.</li>
         <li>

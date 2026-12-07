@@ -52,6 +52,12 @@ export const auth = {
   logout: () => api("auth/logout", { method: "POST", body: {} }),
   /** Ends every session of this account, on every device (this one too). */
   logoutAll: () => api("auth/logout-all", { method: "POST", body: {} }),
+  passkeys: () => api("auth/passkey"),
+  passkeyRegisterOptions: () => api("auth/passkey/register/options", { method: "POST", body: {} }),
+  passkeyRegister: (response) => api("auth/passkey/register/verify", { method: "POST", body: { response } }),
+  passkeyRemove: (id) => api("auth/passkey/remove", { method: "POST", body: { id } }),
+  passkeyLoginOptions: () => api("auth/passkey/login/options", { method: "POST", body: {} }),
+  passkeyLogin: (response, remember) => api("auth/passkey/login/verify", { method: "POST", body: { response, remember } }),
   googleUrl: (remember) => backendUrl(remember ? "auth/google?remember=1" : "auth/google"),
 };
 
