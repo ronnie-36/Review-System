@@ -4,11 +4,12 @@ import createError from "http-errors";
 import { nanoid } from "nanoid";
 import config from "../config/env.js";
 import passport from "../middleware/passport.js";
-import { clearSessionCookie, isAdmin, requireUser, setSessionCookie } from "../middleware/auth.js";
+import { clearSessionCookie, isAdmin, requireUser, startSession } from "../middleware/auth.js";
 import { validate } from "../middleware/errors.js";
 import { otpSendIpLimiter, otpSendPhoneLimiter, otpVerifyLimiter } from "../middleware/rateLimits.js";
 import { sendOtpBody, verifyOtpBody } from "../lib/validation.js";
 import * as reviewService from "../services/reviewService.js";
+import * as sessionService from "../services/sessionService.js";
 import * as userService from "../services/userService.js";
 import * as verifyPhoneService from "../services/verifyPhoneService.js";
 
@@ -23,6 +24,7 @@ const PHONE_EXISTS = "Phone number exists.";
 // two match. (There are no server sessions, so the cookie holds it.) SameSite=Lax still sends the
 // cookie on Google's top-level redirect back to us.
 const STATE_COOKIE = "oauth_state";
+const REMEMBER_COOKIE = "oauth_remember"; // "Remember me", carried across the Google round trip
 const stateCookieOptions = () => ({
   httpOnly: true,
   secure: config.isProduction,
@@ -37,10 +39,12 @@ const sameState = (a, b) => {
   return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 };
 
-// @route GET /auth/google -> Google consent screen
+// @route GET /auth/google[?remember=1] -> Google consent screen
 router.get("/google", (req, res, next) => {
   const state = crypto.randomBytes(32).toString("base64url");
   res.cookie(STATE_COOKIE, state, stateCookieOptions());
+  if (req.query.remember === "1") res.cookie(REMEMBER_COOKIE, "1", stateCookieOptions());
+  else res.clearCookie(REMEMBER_COOKIE, { ...stateCookieOptions(), maxAge: undefined });
   passport.authenticate("google", { session: false, state })(req, res, next);
 });
 
@@ -49,17 +53,24 @@ router.get(
   "/google/callback",
   (req, res, next) => {
     const expected = req.cookies?.[STATE_COOKIE];
+    req.rememberMe = req.cookies?.[REMEMBER_COOKIE] === "1";
     res.clearCookie(STATE_COOKIE, { ...stateCookieOptions(), maxAge: undefined });
+    res.clearCookie(REMEMBER_COOKIE, { ...stateCookieOptions(), maxAge: undefined });
     if (!sameState(req.query.state, expected)) return res.redirect(GOOGLE_FAILED);
     next();
   },
   // Any failure (no verified email, a reused or expired code, Google or the database down) goes
   // back to the sign-in page, which says Google sign-in didn't work, instead of an error page.
   (req, res, next) =>
-    passport.authenticate("google", { session: false }, (err, user) => {
+    passport.authenticate("google", { session: false }, async (err, user) => {
       if (err) console.error("Google sign-in failed:", err.message);
       if (err || !user) return res.redirect(GOOGLE_FAILED);
-      setSessionCookie(res, user.id);
+      try {
+        await startSession(res, user.id, { remember: req.rememberMe, previousSid: req.authSession?.sid });
+      } catch (e) {
+        console.error("Google sign-in failed:", e.message);
+        return res.redirect(GOOGLE_FAILED);
+      }
       res.redirect(`${config.FRONTEND_LINK}/${user.phone ? "" : "addphone"}`);
     })(req, res, next)
 );
@@ -80,10 +91,12 @@ router.post(
   }
 );
 
-// @route POST /auth/phone/verifyOTP {phone, otp}
-// Logs in (or signs up) by phone, or attaches the phone to a signed-in Google account.
+// @route POST /auth/phone/verifyOTP {phone, otp, remember?}
+// Logs in (or signs up) by phone, or attaches the phone to a signed-in Google account (which keeps
+// the "Remember me" choice made when it signed in with Google).
 router.post("/phone/verifyOTP", otpVerifyLimiter, validate(verifyOtpBody), async (req, res) => {
   const { phone, otp } = req.body;
+  const remember = req.authSession ? req.authSession.remember : Boolean(req.body.remember);
   if (req.user?.phone) {
     return res.status(409).json({ status: "error", message: ALREADY_HAS_PHONE });
   }
@@ -104,6 +117,7 @@ router.post("/phone/verifyOTP", otpVerifyLimiter, validate(verifyOtpBody), async
   } else if (owner.email) {
     // The number belongs to a different full account. Drop this incomplete Google stub.
     await userService.remove(req.user.id);
+    await sessionService.removeAllForUser(req.user.id);
     clearSessionCookie(res);
     return res.status(401).json({
       status: "error",
@@ -113,17 +127,26 @@ router.post("/phone/verifyOTP", otpVerifyLimiter, validate(verifyOtpBody), async
   } else {
     // The number belongs to a phone-only account: merge the Google profile into it.
     await userService.mergeGoogleStubInto(req.user, owner);
+    await sessionService.removeAllForUser(req.user.id);
     userId = owner.id;
   }
 
-  setSessionCookie(res, userId);
+  await startSession(res, userId, { remember, previousSid: req.authSession?.sid });
   res.json({ status: "success", message: "User Authenticated successfully" });
 });
 
-// @route POST /auth/logout
-router.post("/logout", (req, res) => {
+// @route POST /auth/logout -> ends this session (a copy of the cookie stops working too)
+router.post("/logout", async (req, res) => {
+  if (req.authSession) await sessionService.remove(req.authSession.sid);
   clearSessionCookie(res);
   res.json({ status: "success", message: "Logged Out successfully" });
+});
+
+// @route POST /auth/logout-all -> ends every session of this account, on every device
+router.post("/logout-all", requireUser({ allowWithoutPhone: true }), async (req, res) => {
+  await sessionService.removeAllForUser(req.user.id);
+  clearSessionCookie(res);
+  res.json({ status: "success", message: "Signed out everywhere" });
 });
 
 // @route GET /auth/check -> the signed-in user's profile, or 401

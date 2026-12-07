@@ -47,8 +47,12 @@ export default function Privacy() {
       <h2>Technical data</h2>
       <ul>
         <li>
-          <strong>Cookies:</strong> one sign-in cookie that keeps you signed in for up to 7 days, and a short-lived one (10 minutes) that protects Google sign-in. No advertising
-          or tracking cookies.
+          <strong>Cookies:</strong> one sign-in cookie that keeps you signed in for 7 days, or 30 days if you tick "Keep me signed in", and short-lived ones (10 minutes)
+          that protect Google sign-in. No advertising or tracking cookies.
+        </li>
+        <li>
+          <strong>Sign-in sessions:</strong> a record of each signed-in session (when it started and ends) so signing out really ends it, on one device or all of them
+          (My reviews). It's deleted when the session ends or expires.
         </li>
         <li><strong>Browser storage:</strong> your light or dark mode choice, whether you closed the "Why trust these reviews" box, and where to return after signing in.</li>
         <li>

@@ -157,7 +157,7 @@ export const nearbyQuery = z.object({
 });
 
 export const sendOtpBody = z.object({ phone });
-export const verifyOtpBody = z.object({ phone, otp });
+export const verifyOtpBody = z.object({ phone, otp, remember: z.boolean().optional() });
 export const orgSearchBody = z.object({ place_id: placeId });
 
 // Public usernames: 3-20 characters, lowercase letters, digits, dots and underscores; starts with

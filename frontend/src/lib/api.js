@@ -48,9 +48,11 @@ export const auth = {
     }
   },
   sendCode: (phone) => api("auth/phone", { method: "POST", body: { phone } }),
-  verifyCode: (phone, otp) => api("auth/phone/verifyOTP", { method: "POST", body: { phone, otp } }),
+  verifyCode: (phone, otp, remember) => api("auth/phone/verifyOTP", { method: "POST", body: { phone, otp, remember } }),
   logout: () => api("auth/logout", { method: "POST", body: {} }),
-  googleUrl: () => backendUrl("auth/google"),
+  /** Ends every session of this account, on every device (this one too). */
+  logoutAll: () => api("auth/logout-all", { method: "POST", body: {} }),
+  googleUrl: (remember) => backendUrl(remember ? "auth/google?remember=1" : "auth/google"),
 };
 
 // --- Places -------------------------------------------------------------------------------

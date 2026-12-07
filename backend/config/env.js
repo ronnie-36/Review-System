@@ -41,6 +41,8 @@ const schema = z.object({
 
   JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
   JWT_EXPIRES_IN_DAYS: z.coerce.number().int().positive().default(7),
+  // Sessions with "Remember me" ticked (a fixed lifetime; sessions are never extended).
+  REMEMBER_ME_DAYS: z.coerce.number().int().positive().default(30),
   // Secret used to derive the pseudonymous IDs written on-chain (see services/chainId.js).
   CHAIN_ID_SECRET: z.string().min(32, "CHAIN_ID_SECRET must be at least 32 characters"),
 
